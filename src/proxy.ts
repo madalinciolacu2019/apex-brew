@@ -1,31 +1,44 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-// Simple in-memory rate limiting map. 
-// Note: In a distributed edge environment (like Vercel/Netlify), this only limits per-isolate.
-// For robust global rate limiting, use Redis (e.g., @upstash/ratelimit).
 const rateLimitMap = new Map<string, { count: number; timestamp: number }>();
-
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 60; // 60 requests per minute per IP
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_REQUESTS_PER_WINDOW = 240;
 
 export function proxy(request: NextRequest) {
-  const ip = (request as any).ip || request.headers.get('x-forwarded-for') || 'unknown';
-  
-  // 1. Rate Limiting Logic (only applied to /api/* routes)
-  if (request.nextUrl.pathname.startsWith('/api/')) {
+  const { pathname } = request.nextUrl;
+
+  if (pathname === '/sw.js') {
+    const res = NextResponse.next();
+    res.headers.set('Content-Type', 'application/javascript; charset=utf-8');
+    res.headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.headers.set('Service-Worker-Allowed', '/');
+    res.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'");
+    return res;
+  }
+
+  // Protect /admin and /kitchen routes if session cookie is absent
+  if (pathname.startsWith('/admin') || pathname.startsWith('/kitchen')) {
+    const sessionCookie = request.cookies.get('apex_session')?.value;
+    if (!sessionCookie) {
+      const loginUrl = new URL('/auth', request.url);
+      loginUrl.searchParams.set('next', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+  }
+
+  if (pathname.startsWith('/api/')) {
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
     const now = Date.now();
     const windowStart = now - RATE_LIMIT_WINDOW_MS;
-    
-    // Clean up old entries periodically to prevent memory leaks
-    if (Math.random() < 0.01) {
+
+    if (Math.random() < 0.02) {
       rateLimitMap.forEach((data, key) => {
         if (data.timestamp < windowStart) rateLimitMap.delete(key);
       });
     }
 
     const currentData = rateLimitMap.get(ip);
-    
     if (currentData && currentData.timestamp > windowStart) {
       if (currentData.count >= MAX_REQUESTS_PER_WINDOW) {
         return new NextResponse(
@@ -38,47 +51,30 @@ export function proxy(request: NextRequest) {
     } else {
       rateLimitMap.set(ip, { count: 1, timestamp: now });
     }
-  }
 
-  // 2. Simple CSRF Defense using Origin / Referer check
-  // Protects state-changing endpoints from external forms / cross-site requests
-  const method = request.method.toUpperCase();
-  if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method) && request.nextUrl.pathname.startsWith('/api/')) {
-    const origin = request.headers.get('origin');
-    const referer = request.headers.get('referer');
-    const host = request.headers.get('host');
+    // Same-origin CSRF check on state-changing API calls (supports reverse proxies / HTTPS tunnels)
+    const method = request.method.toUpperCase();
+    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+      const origin = request.headers.get('origin');
+      const host = request.headers.get('host');
+      const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+      const allowedHosts = new Set([host, forwardedHost].filter((h): h is string => Boolean(h)));
 
-    // If an Origin or Referer is present, it must match our host.
-    // Allow if neither is present (e.g. direct API curl, though we could block that too if we wanted strict CSRF).
-    if (origin && host) {
-      try {
-        const originUrl = new URL(origin);
-        if (originUrl.host !== host) {
+      if (origin && allowedHosts.size > 0) {
+        try {
+          const originUrl = new URL(origin);
+          if (!allowedHosts.has(originUrl.host)) {
+            return new NextResponse(
+              JSON.stringify({ error: 'Forbidden', message: 'Cross-origin mutation blocked.' }),
+              { status: 403, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+        } catch {
           return new NextResponse(
-            JSON.stringify({ error: 'Forbidden', message: 'CSRF token mismatch or invalid Origin.' }),
+            JSON.stringify({ error: 'Forbidden', message: 'Invalid Origin header.' }),
             { status: 403, headers: { 'Content-Type': 'application/json' } }
           );
         }
-      } catch {
-        return new NextResponse(
-          JSON.stringify({ error: 'Forbidden', message: 'Invalid Origin header format.' }),
-          { status: 403, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-    } else if (referer && host) {
-      try {
-        const refererUrl = new URL(referer);
-        if (refererUrl.host !== host) {
-          return new NextResponse(
-            JSON.stringify({ error: 'Forbidden', message: 'CSRF token mismatch or invalid Referer.' }),
-            { status: 403, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-      } catch {
-        return new NextResponse(
-          JSON.stringify({ error: 'Forbidden', message: 'Invalid Referer header format.' }),
-          { status: 403, headers: { 'Content-Type': 'application/json' } }
-        );
       }
     }
   }
@@ -86,9 +82,6 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-// Apply proxy only to API routes
 export const config = {
-  matcher: [
-    '/api/:path*',
-  ],
+  matcher: ['/api/:path*', '/admin/:path*', '/kitchen/:path*', '/sw.js'],
 };

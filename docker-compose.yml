@@ -1,0 +1,41 @@
+services:
+  coffeexf1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
+        NEXT_PUBLIC_DEFAULT_CURRENCY: ${NEXT_PUBLIC_DEFAULT_CURRENCY:-RON}
+        NEXT_PUBLIC_DEFAULT_LOCATION: ${NEXT_PUBLIC_DEFAULT_LOCATION:-constanta-flagship}
+    container_name: coffeexf1_app
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    expose:
+      - "5173"
+    volumes:
+      - coffeexf1_data:/app/data
+      - coffeexf1_uploads:/app/public/uploads
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: coffeexf1_caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file:
+      - .env.production
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - coffeexf1
+
+volumes:
+  coffeexf1_data:
+  coffeexf1_uploads:
+  caddy_data:
+  caddy_config:

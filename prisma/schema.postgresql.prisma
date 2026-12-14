@@ -1,0 +1,790 @@
+// AUTO-GENERATED from prisma/schema.prisma via: npm run db:sync:pg
+// Used automatically in separated PostgreSQL production builds (DB_PROVIDER=postgresql).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String     @id @default(cuid())
+  name        String     @unique // ADMIN, MANAGER, KITCHEN, STAFF, CUSTOMER
+  description String
+  permissions String     @default("[]") // JSON array of permission strings
+  users       User[]
+  employees   Employee[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model User {
+  id                String             @id @default(cuid())
+  username          String             @unique
+  email             String             @unique
+  passwordHash      String
+  fullName          String
+  phone             String?
+  birthday          String?            // MM-DD or YYYY-MM-DD
+  preferences       String             @default("{}") // JSON preferences
+  isActive          Boolean            @default(true)
+  roleId            String
+  role              Role               @relation(fields: [roleId], references: [id])
+  sessions          Session[]
+  orders            Order[]            @relation("CustomerOrders")
+  markedPayments    Payment[]          @relation("StaffMarkedPayments")
+  reservations      Reservation[]
+  eventReservations EventReservation[]
+  loyaltyAccount    LoyaltyAccount?
+  employeeProfile   Employee?
+  notifications     Notification[]
+  favoriteProducts  FavoriteProduct[]
+  waitlistEntries   WaitlistEntry[]
+  passwordResets       PasswordResetToken[]
+  supportTickets       SupportTicket[]       @relation("TicketRequester")
+  assignedTickets      SupportTicket[]       @relation("TicketAssignee")
+  supportConversations SupportConversation[]
+  createdAt            DateTime              @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([roleId])
+  @@index([email])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Location {
+  id                     String            @id @default(cuid())
+  slug                   String            @unique
+  name                   String
+  shortName              String
+  type                   String            @default("CAFE") // CAFE, RESTAURANT, HYBRID
+  address                String
+  city                   String
+  country                String            @default("România")
+  phone                  String
+  email                  String
+  openingHours           String            // JSON object by day of week
+  timezone               String            @default("Europe/Bucharest")
+  currency               String            @default("RON")
+  reservationDurationMin Int               @default(90)
+  deliveryEnabled        Boolean           @default(true)
+  deliveryFeeRon         Float             @default(15)
+  deliveryMinOrderRon    Float             @default(60)
+  deliveryRadiusKm       Float             @default(8)
+  paymentMethodsJson     String            @default("[\"PAY_AT_LOCATION\",\"CASH_AT_COLLECTION\"]")
+  isPrimary              Boolean           @default(false)
+  isActive               Boolean           @default(true)
+  raceWeekendMode        Boolean           @default(false)
+  latitude               Float?
+  longitude              Float?
+  tables                 Table[]
+  reservations           Reservation[]
+  orders                 Order[]
+  employees              Employee[]
+  inventoryItems         InventoryItem[]
+  locationProducts       LocationProduct[]
+  events                 Event[]
+  notifications          Notification[]
+  contactMessages        ContactMessage[]
+  prepStations           PreparationStation[]
+  waitlistEntries        WaitlistEntry[]
+  discounts              Discount[]
+  sustainabilityMetrics  SustainabilityInitiative[]
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+}
+
+model Table {
+  id           String        @id @default(cuid())
+  locationId   String
+  location     Location      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  code         String
+  name         String
+  zone         String        // INTERIOR_LOUNGE, PITWALL_TERRACE, WINDOW_PANORAMA, SIMULATOR_BAY, VIP_PADDOCK
+  capacity     Int
+  posX         Float         // Percentage X (0-100) on floor plan
+  posY         Float         // Percentage Y (0-100) on floor plan
+  shape        String        @default("RECT") // ROUND, RECT, BOOTH, VIP
+  isWindow     Boolean       @default(false)
+  hasSimulator Boolean       @default(false)
+  isVip        Boolean       @default(false)
+  isBlocked    Boolean       @default(false)
+  blockReason  String?
+  isActive     Boolean       @default(true)
+  reservations Reservation[]
+  orders       Order[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@unique([locationId, code])
+  @@index([locationId, isActive])
+}
+
+model Reservation {
+  id              String   @id @default(cuid())
+  reservationCode String   @unique
+  locationId      String
+  location        Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  tableId         String
+  table           Table    @relation(fields: [tableId], references: [id])
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customerName    String
+  customerEmail   String
+  customerPhone   String
+  guests          Int
+  date            String   // YYYY-MM-DD
+  startTime       String   // HH:mm
+  endTime         String   // HH:mm
+  startAt         DateTime
+  endAt           DateTime
+  durationMin     Int      @default(90)
+  bookingType     String   @default("STANDARD") // STANDARD, GROUP, EVENT, SIMULATOR, VIP
+  eventId         String?
+  status          String   @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED, COMPLETED
+  specialRequests String?
+  adminNotes      String?
+  orders          Order[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([locationId, date, status])
+  @@index([tableId, startAt, endAt])
+  @@index([userId])
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  slug        String    @unique // coffee, drinks, desserts, breakfast, food, specials
+  name        String
+  description String?
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Product {
+  id               String                  @id @default(cuid())
+  slug             String                  @unique
+  sku              String                  @unique
+  categoryId       String
+  category         Category                @relation(fields: [categoryId], references: [id])
+  name             String
+  shortDescription String
+  description      String
+  priceRon         Float
+  imageUrl         String
+  ingredients      String                  // Comma-separated or formatted string
+  allergens        String                  // Comma-separated allergens (or "None")
+  calories         Int?
+  proteinG         Int?
+  carbsG           Int?
+  fatG             Int?
+  caffeineMg       Int?
+  prepTimeMin      Int                     @default(5)
+  prepStationType  String                  @default("COFFEE_BAR") // COFFEE_BAR, KITCHEN, PASTRY_BAR
+  telemetryCode    String?                 // Subtle motorsport telemetry tag
+  removableIngredients String              @default("") // Comma-separated removable recipe ingredients
+  isFeatured       Boolean                 @default(false)
+  isSpecial        Boolean                 @default(false)
+  isBestseller     Boolean                 @default(false)
+  isNew            Boolean                 @default(false)
+  isSeasonal       Boolean                 @default(false)
+  isRecommended    Boolean                 @default(false)
+  isAvailable      Boolean                 @default(true)
+  options          ProductOption[]
+  locationLinks    LocationProduct[]
+  inventoryUsages  ProductInventoryUsage[]
+  orderItems       OrderItem[]
+  favoritedBy      FavoriteProduct[]
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@index([categoryId, isAvailable])
+  @@index([isFeatured])
+}
+
+model LocationProduct {
+  id               String   @id @default(cuid())
+  locationId       String
+  location         Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  isAvailable      Boolean  @default(true)
+  priceOverrideRon Float?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([locationId, productId])
+  @@index([locationId, isAvailable])
+}
+
+model ProductOption {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  groupName     String   // e.g., "Size", "Milk", "Extra Shot", "Temperature"
+  optionName    String   // e.g., "Oat Milk", "Double Espresso Shot"
+  priceDeltaRon Float    @default(0)
+  isRequired    Boolean  @default(false)
+  allowMultiple Boolean  @default(false)
+  maxSelections Int      @default(1)
+  isAvailable   Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([productId])
+}
+
+model InventoryItem {
+  id              String                  @id @default(cuid())
+  locationId      String
+  location        Location                @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  sku             String
+  name            String
+  category        String                  @default("General")
+  unit            String                  // g, ml, pcs, portions
+  stockQuantity   Float
+  minStockLevel   Float
+  costPerUnitRon  Float                   @default(0)
+  lastRestockedAt DateTime                @default(now())
+  productUsages   ProductInventoryUsage[]
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  @@unique([locationId, sku])
+  @@index([locationId])
+}
+
+model ProductInventoryUsage {
+  id              String        @id @default(cuid())
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  quantityUsed    Float
+
+  @@unique([productId, inventoryItemId])
+}
+
+model Order {
+  id                    String       @id @default(cuid())
+  orderNumber           String       @unique
+  idempotencyKey        String?      @unique
+  locationId            String
+  location              Location     @relation(fields: [locationId], references: [id])
+  userId                String?
+  user                  User?        @relation("CustomerOrders", fields: [userId], references: [id], onDelete: SetNull)
+  reservationId         String?
+  reservation           Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  tableId               String?
+  table                 Table?       @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  orderMode             String       // PICKUP, DINE_IN, SCHEDULED, DELIVERY
+  status                String       @default("NEW") // NEW, ACCEPTED, PREPARING, READY, COMPLETED, CANCELLED
+  scheduledFor          DateTime?
+  pickupTimeLabel       String?
+  deliveryAddress       String?
+  deliveryFeeRon        Float        @default(0)
+  customerName          String
+  customerEmail         String
+  customerPhone         String
+  specialInstructions   String?
+  subtotalRon           Float
+  discountRon           Float        @default(0)
+  discountCode          String?
+  totalRon              Float
+  estimatedPrepMin      Int          @default(10)
+  prepStartedAt         DateTime?
+  readyAt               DateTime?
+  cancelledAt           DateTime?
+  cancellationReason    String?
+  loyaltyPointsEarned   Int          @default(0)
+  loyaltyPointsRedeemed Int          @default(0)
+  stockDeducted         Boolean      @default(false)
+  items                 OrderItem[]
+  payment               Payment?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@index([locationId, status, createdAt])
+  @@index([userId])
+  @@index([reservationId])
+}
+
+model OrderItem {
+  id                   String  @id @default(cuid())
+  orderId              String
+  order                Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId            String
+  product              Product @relation(fields: [productId], references: [id])
+  productName          String
+  quantity             Int
+  unitPriceRon         Float
+  optionsJson          String  @default("[]")
+  customizationSummary String?
+  notes                String?
+  prepStation          String  @default("COFFEE_BAR") // COFFEE_BAR, KITCHEN, PASTRY_BAR
+  stationStatus        String  @default("QUEUED")     // QUEUED, PREPARING, READY
+  lineTotalRon         Float
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Payment {
+  id             String    @id @default(cuid())
+  orderId        String    @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method         String    // PAY_AT_LOCATION, CASH_AT_COLLECTION, MANUAL_STAFF
+  status         String    @default("PENDING") // PENDING, PAID, REFUNDED, CANCELLED
+  amountRon      Float
+  markedPaidById String?
+  markedPaidBy   User?     @relation("StaffMarkedPayments", fields: [markedPaidById], references: [id], onDelete: SetNull)
+  markedPaidAt   DateTime?
+  referenceNote  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model LoyaltyAccount {
+  id                        String               @id @default(cuid())
+  userId                    String               @unique
+  user                      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberCode                String               @unique
+  points                    Int                  @default(0)
+  lifetimePoints            Int                  @default(0)
+  tier                      String               @default("ROOKIE") // ROOKIE, DRIVER, CHAMPION, LEGEND
+  birthdayRewardClaimedYear Int?
+  transactions              LoyaltyTransaction[]
+  createdAt                 DateTime             @default(now())
+  updatedAt                 DateTime             @updatedAt
+}
+
+model LoyaltyTransaction {
+  id               String         @id @default(cuid())
+  loyaltyAccountId String
+  loyaltyAccount   LoyaltyAccount @relation(fields: [loyaltyAccountId], references: [id], onDelete: Cascade)
+  orderId          String?
+  rewardId         String?
+  reward           Reward?        @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  type             String         // EARN, REDEEM, BONUS, BIRTHDAY, ADJUSTMENT
+  points           Int
+  description      String
+  createdAt        DateTime       @default(now())
+
+  @@index([loyaltyAccountId, createdAt])
+}
+
+model LoyaltyRule {
+  id                  String   @id @default("default")
+  pointsPerTenRon     Int      @default(10)
+  rookieThreshold     Int      @default(0)
+  driverThreshold     Int      @default(250)
+  championThreshold   Int      @default(750)
+  legendThreshold     Int      @default(1500)
+  welcomeBonusPoints  Int      @default(50)
+  birthdayBonusPoints Int      @default(150)
+  updatedAt           DateTime @updatedAt
+}
+
+model Reward {
+  id                  String               @id @default(cuid())
+  code                String               @unique
+  name                String
+  description         String
+  pointsCost          Int
+  rewardType          String               @default("DISCOUNT_RON") // DISCOUNT_RON, FREE_PRODUCT, SPECIAL_PERK
+  valueRon            Float                @default(0)
+  minTier             String               @default("ROOKIE") // ROOKIE, DRIVER, CHAMPION, LEGEND
+  isBirthdayExclusive Boolean              @default(false)
+  isActive            Boolean              @default(true)
+  transactions        LoyaltyTransaction[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+}
+
+model Event {
+  id            String             @id @default(cuid())
+  slug          String             @unique
+  locationId    String
+  location      Location           @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  title         String
+  subtitle      String?
+  description   String
+  category      String             @default("RACE_WATCH_PARTY") // RACE_WATCH_PARTY, TASTING_NIGHT, SIMULATOR_TOURNAMENT, SPECIAL_DINNER
+  circuitName   String?
+  eventDate     DateTime
+  endDate       DateTime?
+  imageUrl      String
+  totalSeats    Int
+  priceRon      Float              @default(0)
+  isFeatured    Boolean            @default(false)
+  isRaceWeekend Boolean            @default(false)
+  isActive      Boolean            @default(true)
+  reservations  EventReservation[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([locationId, eventDate])
+}
+
+model EventReservation {
+  id               String   @id @default(cuid())
+  confirmationCode String   @unique
+  eventId          String
+  event            Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId           String?
+  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  guestName        String
+  guestEmail       String
+  guestPhone       String
+  seats            Int
+  status           String   @default("CONFIRMED") // CONFIRMED, WAITLIST, CANCELLED
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([eventId, status])
+  @@index([userId])
+}
+
+model Employee {
+  id           String   @id @default(cuid())
+  employeeCode String   @unique
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locationId   String
+  location     Location @relation(fields: [locationId], references: [id])
+  roleId       String
+  role         Role     @relation(fields: [roleId], references: [id])
+  jobTitle     String
+  department   String   // MANAGEMENT, BARISTA, KITCHEN, FLOOR
+  shiftNotes   String?
+  hireDate     DateTime @default(now())
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([locationId, isActive])
+}
+
+model Notification {
+  id             String    @id @default(cuid())
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipientEmail String?
+  locationId     String?
+  location       Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  type           String    // RESERVATION, ORDER, LOYALTY, EVENT, INVENTORY, SYSTEM
+  title          String
+  message        String
+  linkUrl        String?
+  isRead         Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@index([locationId, createdAt])
+}
+
+model ContactMessage {
+  id              String    @id @default(cuid())
+  locationId      String?
+  location        Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  enquiryCategory String    @default("GENERAL") // GENERAL, CORPORATE_PARTNERSHIP, LICENSING, EVENT_COLLABORATION, MEDIA, SUPPLIER
+  companyName     String?
+  name            String
+  email           String
+  phone           String?
+  subject         String
+  message         String
+  attachmentUrl   String?
+  attachmentName  String?
+  internalNotes   String?
+  status          String    @default("NEW") // NEW, READ, IN_REVIEW, REPLIED, ARCHIVED
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@index([enquiryCategory, status, createdAt])
+}
+
+model FavoriteProduct {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId])
+}
+
+model PreparationStation {
+  id           String   @id @default(cuid())
+  locationId   String
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  code         String   // COFFEE_BAR, KITCHEN, PASTRY_BAR
+  name         String
+  stationType  String   // COFFEE_BAR, KITCHEN, PASTRY_BAR
+  targetSlaMin Int      @default(8)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([locationId, code])
+  @@index([locationId, isActive])
+}
+
+model WaitlistEntry {
+  id            String    @id @default(cuid())
+  waitlistCode  String    @unique
+  locationId    String
+  location      Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customerName  String
+  customerEmail String
+  customerPhone String
+  guests        Int
+  preferredZone String    @default("ANY")
+  requestedDate String
+  requestedTime String
+  notes         String?
+  status        String    @default("WAITING") // WAITING, NOTIFIED, SEATED, CANCELLED
+  notifiedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([locationId, requestedDate, status])
+}
+
+model Discount {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  title          String
+  description    String
+  discountType   String    @default("PERCENTAGE") // PERCENTAGE, FIXED_RON
+  value          Float     // e.g. 15 for 15% or 25 for 25 RON
+  minOrderRon    Float     @default(0)
+  maxDiscountRon Float?
+  targetTier     String?   // null = all customers & guests, or ROOKIE/DRIVER/CHAMPION/LEGEND
+  locationId     String?
+  location       Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  usageLimit     Int?
+  usedCount      Int       @default(0)
+  startsAt       DateTime?
+  expiresAt      DateTime?
+  isPersonalized Boolean   @default(false)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([isActive, targetTier])
+}
+
+model CorporateProfile {
+  id                    String   @id @default("default")
+  brandName             String
+  legalEntityName       String
+  tagline               String
+  overview              String
+  vision                String
+  mission               String
+  businessConcept       String
+  motorsportConnection  String
+  currentOperations     String
+  expansionStrategy     String
+  targetAudience        String
+  marketingStrategy     String
+  partnershipProposals  String
+  corporateEmail        String
+  licensingEmail        String
+  pressEmail            String
+  corporatePhone        String
+  headquartersAddress   String
+  legalDisclaimer       String
+  socialReachNote       String?
+  verifiedSocialFollowers Int?
+  mediaKitVersion       String   @default("2026.1")
+  updatedAt             DateTime @updatedAt
+}
+
+model PartnershipOpportunity {
+  id                String   @id @default(cuid())
+  slug              String   @unique
+  category          String   // MOTORSPORT_ORG, FIA_INITIATIVE, F1_LICENSING, EVENT_ORGANIZER, COFFEE_BEVERAGE, TECHNOLOGY, AUTOMOTIVE, SUSTAINABILITY, LOCAL_BUSINESS
+  title             String
+  subtitle          String
+  description       String
+  deliverables      String   // newline or bullet list
+  collaborationStatus String @default("OPEN_OPPORTUNITY") // OPEN_OPPORTUNITY, CONFIRMED_PARTNER, PILOT_DISCUSSION
+  partnerName       String?  // Only populated if CONFIRMED_PARTNER with real authorization
+  sortOrder         Int      @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([category, collaborationStatus])
+}
+
+model PartnershipApplication {
+  id                  String                         @id @default(cuid())
+  referenceCode       String                         @unique
+  companyName         String
+  contactPerson       String
+  businessEmail       String
+  phone               String?
+  organizationType    String
+  partnershipCategory String
+  proposedCollab      String
+  estimatedBudget     String
+  message             String
+  attachmentUrl       String?
+  attachmentName      String?
+  status              String                         @default("NEW") // NEW, IN_REVIEW, SHORTLISTED, MEETING_SCHEDULED, APPROVED, DECLINED, ARCHIVED
+  pipelineStage       String                         @default("INBOUND") // INBOUND, QUALIFICATION, PROPOSAL, LEGAL_REVIEW, ACTIVE_PARTNER, CLOSED
+  internalNotes       String?
+  assignedTo          String?
+  communications      PartnershipCommunicationLog[]
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
+
+  @@index([status, pipelineStage, createdAt])
+  @@index([businessEmail])
+}
+
+model PartnershipCommunicationLog {
+  id            String                 @id @default(cuid())
+  applicationId String
+  application   PartnershipApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  authorName    String
+  channel       String                 @default("INTERNAL_NOTE") // INTERNAL_NOTE, EMAIL_OUTBOUND, CALL_SUMMARY, MEETING_NOTE, STATUS_CHANGE
+  subject       String
+  summary       String
+  createdAt     DateTime               @default(now())
+
+  @@index([applicationId, createdAt])
+}
+
+model SustainabilityInitiative {
+  id             String    @id @default(cuid())
+  slug           String    @unique
+  category       String    // WASTE_REDUCTION, REUSABLE_PACKAGING, RESPONSIBLE_SOURCING, ENERGY_EFFICIENCY, COMMUNITY_PROJECTS, ROAD_SAFETY_EDUCATION
+  title          String
+  summary        String
+  evidenceBasis  String    // Verifiable methodology / supplier / invoice / operational log basis
+  metricLabel    String
+  metricValue    String
+  targetValue    String?
+  progressPct    Int       @default(0)
+  status         String    @default("ACTIVE") // ACTIVE, PILOT, PLANNED, COMPLETED
+  reportPeriod   String    @default("2026 Operational Log")
+  locationId     String?
+  location       Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  sortOrder      Int       @default(0)
+  isPublished    Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([category, isPublished])
+}
+
+
+model PasswordResetToken {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  initiatedVia String    @default("SELF_SERVICE") // SELF_SERVICE, AI_SUPPORT
+  requestedIp  String?
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model SupportTicket {
+  id                 String    @id @default(cuid())
+  ticketNumber       String    @unique
+  userId             String?
+  user               User?     @relation("TicketRequester", fields: [userId], references: [id], onDelete: SetNull)
+  contactName        String
+  contactEmail       String
+  accountIdentifier  String?
+  category           String    @default("LOGIN_ISSUE") // LOGIN_ISSUE, PASSWORD_RESET, ACCOUNT_LOCKOUT, EMAIL_VERIFICATION, SECURITY_CONCERN, PERMISSION_ESCALATION, OTHER
+  priority           String    @default("NORMAL")      // LOW, NORMAL, HIGH, URGENT
+  status             String    @default("OPEN")        // OPEN, IN_PROGRESS, WAITING_ON_USER, RESOLVED, CLOSED
+  subject            String
+  problemDescription String
+  diagnosticSummary  String
+  assignedRole       String    @default("ADMIN")
+  assignedToId       String?
+  assignedTo         User?     @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  adminNotes         String?
+  resolutionSummary  String?
+  source             String    @default("AI_AGENT")    // AI_AGENT, MANUAL_FORM
+  resolvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([status, priority, createdAt])
+  @@index([contactEmail])
+  @@index([userId])
+}
+
+model SupportAuditLog {
+  id               String   @id @default(cuid())
+  action           String   // AI_CHAT, CHECK_ACCOUNT_STATUS, INITIATE_PASSWORD_RESET, CREATE_SUPPORT_TICKET, PROMPT_INJECTION_BLOCKED, PASSWORD_RESET_COMPLETED, ADMIN_TICKET_UPDATE
+  actorUserId      String?
+  targetIdentifier String?
+  ipAddress        String?
+  metadataJson     String   @default("{}")
+  createdAt        DateTime @default(now())
+
+  @@index([action, createdAt])
+}
+
+
+model SupportConversation {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  messages  SupportMessage[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model SupportMessage {
+  id             String              @id @default(cuid())
+  conversationId String
+  conversation   SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String              // user, assistant
+  content        String
+  actionsJson    String              @default("[]")
+  ticketJson     String?
+  createdAt      DateTime            @default(now())
+
+  @@index([conversationId, createdAt])
+}

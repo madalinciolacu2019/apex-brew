@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeftRight, Activity, Terminal } from 'lucide-react';
+import { ArrowLeftRight, Terminal } from 'lucide-react';
 import { useSound } from '@/context/SoundContext';
 
 export default function SplitHero() {

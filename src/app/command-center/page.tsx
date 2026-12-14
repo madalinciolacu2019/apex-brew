@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldAlert, Activity, Users, DollarSign, Power, AlertTriangle, Server, Terminal as TerminalIcon, Package, Zap, Sliders, FlaskConical, TrendingUp, Unlock } from 'lucide-react';
+import { ShieldAlert, Activity, Users, DollarSign, Server, Terminal as TerminalIcon, Zap, Sliders, FlaskConical, TrendingUp, Unlock } from 'lucide-react';
 import { CeoGuard } from '@/components/CeoGuard';
 import { useAuth } from '@/context/AuthContext';
 import Navbar from '@/components/Navbar';
@@ -11,7 +11,7 @@ import { useSound } from '@/context/SoundContext';
 
 export default function CommandCenterPage() {
   const { user } = useAuth();
-  const { playSound } = useSound();
+  const { playSound, playRadioMessage } = useSound();
   const { stats, addRevenue, spendRevenue, boostTraffic, products, updateProductPrice, unlockProduct } = useDatabase();
   
   // Fake telemetry state
@@ -325,8 +325,41 @@ export default function CommandCenterPage() {
               </div>
 
 
+              {/* Pit Wall Team Radio Broadcast Panel */}
+              <div className="glass bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+                <div className="flex justify-between items-center border-b border-white/10 pb-2">
+                  <span className="font-orbitron text-[10px] font-bold text-white uppercase flex items-center gap-1.5">
+                    <Zap size={13} className="text-racing-red animate-pulse" />
+                    Pit Wall Radio Broadcast
+                  </span>
+                  <span className="text-[9px] font-mono text-white/40">2-WAY FIA LINK</span>
+                </div>
+                
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => {
+                      playSound('gear-shift');
+                      playRadioMessage("Box Box Box, hard tire compound prepared.");
+                      setLogs(prev => [...prev, { id: Date.now(), text: 'RADIO TRANSMITTED: "BOX BOX BOX"', type: 'warn', time: new Date().toLocaleTimeString() }]);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-racing-red/20 hover:bg-racing-red/30 border border-racing-red/40 text-white font-orbitron text-[9px] font-bold uppercase tracking-wider transition-all"
+                  >
+                    📻 "Box Box"
+                  </button>
+                  <button
+                    onClick={() => {
+                      playSound('success');
+                      setLogs(prev => [...prev, { id: Date.now(), text: 'RADIO TRANSMITTED: "DRS ENABLED"', type: 'success', time: new Date().toLocaleTimeString() }]);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-green-500/20 hover:bg-green-500/30 border border-green-500/40 text-green-300 font-orbitron text-[9px] font-bold uppercase tracking-wider transition-all"
+                  >
+                    ⚡ "DRS Enabled"
+                  </button>
+                </div>
+              </div>
+
               {/* Incident Terminal */}
-              <div className="flex-1 glass bg-black/80 border border-white/10 rounded-2xl p-4 flex flex-col relative overflow-hidden min-h-[250px]">
+              <div className="flex-1 glass bg-black/80 border border-white/10 rounded-2xl p-4 flex flex-col relative overflow-hidden min-h-[220px]">
                 <div className="absolute top-0 left-0 w-full h-8 bg-gradient-to-b from-black/80 to-transparent z-10 pointer-events-none" />
                 <h3 className="font-orbitron text-[10px] font-bold text-white/50 uppercase tracking-widest mb-3 flex items-center gap-2 shrink-0">
                   <TerminalIcon size={14} /> Global Event Log

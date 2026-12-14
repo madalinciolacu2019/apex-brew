@@ -96,6 +96,8 @@ export default function Hero3DWrapper() {
   const [fov, setFov] = useState(35);
   const [scale, setScale] = useState(0.2);
   const [positionY, setPositionY] = useState(-0.4);
+  const [isVisible, setIsVisible] = useState(true);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleResize = () => {
@@ -109,41 +111,73 @@ export default function Hero3DWrapper() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  return (
-    <WebGLErrorBoundary fallback={<WebGLFallback />}>
-      <Canvas 
-        dpr={[1, 1.5]} 
-        style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'auto' }}
-        className="absolute inset-0 z-10 w-full h-full" 
-        shadows
-        gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance' }}
-      >
-        <PerspectiveCamera makeDefault position={[0, 1, 7]} fov={fov} />
-        
-        {/* 100% Fully Localized High-Performance Multi-Angle Studio Lighting */}
-        {/* Bypasses remote Github CDN Drei cubemap loading timeouts that freeze mobile WebGL context initialization */}
-        <ambientLight intensity={2.5} />
-        <directionalLight position={[10, 10, 10]} intensity={3.5} castShadow />
-        <directionalLight position={[-10, 10, -10]} intensity={1.5} />
-        <directionalLight position={[0, 5, 10]} intensity={2.5} />
-        <directionalLight position={[0, -5, -10]} intensity={1.0} />
-        <spotLight position={[0, 15, 0]} angle={0.3} penumbra={1} intensity={3} castShadow />
-        
-        <Suspense fallback={<CanvasLoadingFallback />}>
-          <Float speed={1.5} rotationIntensity={0.2} floatIntensity={0.3}>
-            <CarModelMesh scale={scale} positionY={positionY} />
-          </Float>
-          <ContactShadows opacity={0.6} scale={15} blur={2.5} far={1.5} color="#000000" />
-        </Suspense>
+  useEffect(() => {
+    if (!containerRef.current || typeof IntersectionObserver === 'undefined') return;
 
-        <OrbitControls 
-          enableZoom={false} 
-          enableDamping={true}
-          maxPolarAngle={Math.PI / 1.8}
-          minPolarAngle={Math.PI / 2.5}
-        />
-      </Canvas>
-    </WebGLErrorBoundary>
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsVisible(entry.isIntersecting);
+      },
+      { threshold: 0.05 }
+    );
+
+    observer.observe(containerRef.current);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        setIsVisible(false);
+      } else if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        setIsVisible(rect.bottom > 0 && rect.top < window.innerHeight);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  return (
+    <div ref={containerRef} className="absolute inset-0 w-full h-full pointer-events-auto">
+      <WebGLErrorBoundary fallback={<WebGLFallback />}>
+        <Canvas 
+          dpr={[1, 1.5]} 
+          frameloop={isVisible ? 'always' : 'demand'}
+          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'auto' }}
+          className="absolute inset-0 z-10 w-full h-full" 
+          shadows
+          gl={{ preserveDrawingBuffer: true, powerPreference: 'high-performance' }}
+        >
+          <PerspectiveCamera makeDefault position={[0, 1, 7]} fov={fov} />
+          
+          {/* 100% Fully Localized High-Performance Multi-Angle Studio Lighting */}
+          {/* Bypasses remote Github CDN Drei cubemap loading timeouts that freeze mobile WebGL context initialization */}
+          <ambientLight intensity={2.5} />
+          <directionalLight position={[10, 10, 10]} intensity={3.5} castShadow />
+          <directionalLight position={[-10, 10, -10]} intensity={1.5} />
+          <directionalLight position={[0, 5, 10]} intensity={2.5} />
+          <directionalLight position={[0, -5, -10]} intensity={1.0} />
+          <spotLight position={[0, 15, 0]} angle={0.3} penumbra={1} intensity={3} castShadow />
+          
+          <Suspense fallback={<CanvasLoadingFallback />}>
+            <Float speed={1.5} rotationIntensity={0.2} floatIntensity={0.3}>
+              <CarModelMesh scale={scale} positionY={positionY} />
+            </Float>
+            <ContactShadows opacity={0.6} scale={15} blur={2.5} far={1.5} color="#000000" />
+          </Suspense>
+
+          <OrbitControls 
+            enableZoom={false} 
+            enableDamping={true}
+            maxPolarAngle={Math.PI / 1.8}
+            minPolarAngle={Math.PI / 2.5}
+          />
+        </Canvas>
+      </WebGLErrorBoundary>
+    </div>
   );
 }
 

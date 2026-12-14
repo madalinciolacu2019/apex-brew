@@ -19,25 +19,25 @@ const PRINTFUL_BASE_URL = 'https://api.printful.com';
 //
 // Leave as 0 until you have real IDs — sandbox mode will skip Printful calls.
 export const PRINTFUL_VARIANT_IDS: Record<string, Record<string, number>> = {
-  'Scuderia Ferrari Team T-Shirt': {
+  'APEX Rosso Corsa Telemetry T-Shirt': {
     S: 0,   // e.g. 4018 — replace with your actual Printful variant ID
     M: 0,   // e.g. 4019
     L: 0,   // e.g. 4020
     XL: 0,  // e.g. 4021
   },
-  'Red Bull Racing Team Hoodie': {
+  'APEX Night-Stint Pit-Crew Hoodie': {
     S: 0,
     M: 0,
     L: 0,
     XL: 0,
   },
-  'Mercedes-AMG Petronas F1 Team Cap': {
+  'APEX Silver-Aero Carbon Cap': {
     S: 0,
     M: 0,
     L: 0,
     XL: 0,
   },
-  'Visa Cash App RB Driving Gloves': {
+  'APEX Sim-Rig Leather Driving Gloves': {
     S: 0,
     M: 0,
     L: 0,

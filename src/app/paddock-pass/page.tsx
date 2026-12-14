@@ -1,528 +1,454 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Navbar from '@/components/Navbar';
-import Footer from '@/components/Footer';
-import { useAuth } from '@/context/AuthContext';
-import { motion } from 'framer-motion';
-import { Lock, Unlock, Zap, Trophy, History, Shield, Database, Crosshair, Eye, EyeOff, User, ChevronLeft, Plus } from 'lucide-react';
-import { useSound } from '@/context/SoundContext';
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { QRCodeSVG } from 'qrcode.react';
-import { useRouter } from 'next/navigation';
-import { useDatabase } from '@/context/DatabaseContext';
-
-interface Profile {
-  email: string;
-  name: string;
-  role: 'CEO' | 'MANAGER' | 'EMPLOYEE' | 'CUSTOMER';
-  avatar: string;
-}
-
-const DEFAULT_PROFILES: Profile[] = [
-  {
-    email: 'madalinciolacu2019@gmail.com',
-    name: 'Madalin Ciolacu',
-    role: 'CEO',
-    avatar: 'M'
-  },
-  {
-    email: 'mihail@apex.com',
-    name: 'Mihail',
-    role: 'CEO',
-    avatar: 'M'
-  },
-  {
-    email: 'steliana@apex.com',
-    name: 'Steliana',
-    role: 'CUSTOMER',
-    avatar: 'S'
-  }
-];
-
-const getRoleColor = (role: string) => {
-  switch (role) {
-    case 'CEO': return 'text-racing-red border-racing-red/20 shadow-[0_0_15px_rgba(225,6,0,0.15)]';
-    case 'MANAGER': return 'text-orange-500 border-orange-500/20 shadow-[0_0_15px_rgba(249,115,22,0.15)]';
-    case 'EMPLOYEE': return 'text-blue-500 border-blue-500/20 shadow-[0_0_15px_rgba(59,130,246,0.15)]';
-    default: return 'text-white/80 border-white/10 shadow-[0_0_15px_rgba(255,255,255,0.05)]';
-  }
-};
+import { Award, CheckCircle2, Crown, Gift, ShoppingBag, Sparkles, Tag, Trophy } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { useCart } from '@/context/CartContext';
+import { usePwa } from '@/context/PwaContext';
+import { resilientFetch } from '@/lib/networkClient';
 
 export default function PaddockPassPage() {
-  const { user, role, signIn, signOut, updateUserMetadata } = useAuth();
-  const { playSound } = useSound();
-  const { publishSetup } = useDatabase();
-  const router = useRouter();
-  
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [publishedSetups, setPublishedSetups] = useState<Record<string, boolean>>({});
-  
-  const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
-  const [showManualForm, setShowManualForm] = useState(false);
-  const [customProfiles, setCustomProfiles] = useState<Profile[]>([]);
+  const { user, refreshUser } = useAuth();
+  const { applyCoupon, openCart, totalItems } = useCart();
+  const { networkEpoch } = usePwa();
+  const [data, setData] = useState<any | null>(null);
+  const [offers, setOffers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+  const [bdayMsg, setBdayMsg] = useState<string | null>(null);
 
-  // Load custom profiles from mock database
+  const loadLoyalty = useCallback(async () => {
+    setLoading(true);
+    setNetworkError(null);
+    try {
+      const [res, discRes] = await Promise.all([
+        resilientFetch('/api/v1/loyalty', { cache: 'no-store' }),
+        resilientFetch('/api/v1/discounts', { cache: 'no-store' }),
+      ]);
+      if (res.ok) {
+        setData(await res.json());
+      } else {
+        throw new Error('Could not load loyalty pass');
+      }
+      if (discRes.ok) {
+        const discJson = await discRes.json();
+        setOffers(discJson.discounts || []);
+      }
+    } catch {
+      setNetworkError('Unable to load your Paddock Pass right now. Check connection and tap Retry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    loadLoyalty();
+  }, [loadLoyalty, networkEpoch]);
+
+  const handleClaimBirthday = async () => {
+    setBdayMsg(null);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setBdayMsg('You are offline. Reconnect to claim your birthday bonus.');
+      return;
+    }
     try {
-      const dbStr = localStorage.getItem('mock_users_db');
-      if (dbStr) {
-        const db = JSON.parse(dbStr);
-        const profiles: Profile[] = Object.entries(db).map(([emailKey, info]: [string, any]) => {
-          const name = info.full_name || 'Driver';
-          const initial = name.trim().charAt(0).toUpperCase() || 'D';
-          return {
-            email: emailKey,
-            name,
-            role: (info.role || 'CUSTOMER') as any,
-            avatar: initial,
-          };
-        });
-        // Filter out those already in DEFAULT_PROFILES
-        const filtered = profiles.filter(
-          p => !DEFAULT_PROFILES.some(dp => dp.email.toLowerCase() === p.email.toLowerCase())
-        );
-        setCustomProfiles(filtered);
+      const res = await fetch('/api/v1/loyalty', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'claim-birthday' }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setBdayMsg('Birthday Podium bonus points added to your Paddock Pass!');
+        await refreshUser();
+        await loadLoyalty();
+      } else {
+        setBdayMsg(json.error || 'Could not claim birthday bonus.');
       }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [user]);
-
-  // Extract custom metadata or fallback to defaults
-  const ersPoints = user?.user_metadata?.ersPoints || 0;
-  const licenseTier = user?.user_metadata?.licenseTier || 'ROOKIE';
-  const savedTelemetry = user?.user_metadata?.savedTelemetry || [];
-
-  const handlePublish = (setup: any) => {
-    playSound('success');
-    publishSetup({
-      author: user?.user_metadata?.full_name || 'Driver',
-      name: setup.name,
-      force: setup.force,
-      heat: setup.heat
-    });
-    setPublishedSetups(prev => ({ ...prev, [setup.name]: true }));
-  };
-  
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    playSound('click');
-    const res = await signIn(email, password, true, email.split('@')[0]);
-    if (res.error) {
-      setError(res.error);
-      playSound('error');
-    } else {
-      playSound('success');
-      setError(null);
-      // Initialize driver data if new
-      const currentMeta = res.error ? {} : user?.user_metadata || {};
-      if (!currentMeta.ersPoints) {
-        updateUserMetadata({
-          ersPoints: 1200,
-          licenseTier: 'PRO',
-          savedTelemetry: [
-            { name: 'Quali Espresso', force: 9.5, heat: 96.0 }
-          ]
-        });
-      }
-      router.push('/paddock-club');
+    } catch {
+      setBdayMsg('Network error while claiming birthday bonus. Please try again.');
     }
   };
 
-  const handleLogout = () => {
-    playSound('click');
-    signOut();
-    setSelectedProfile(null);
-    setShowManualForm(false);
+  const rule = data?.rule || {
+    pointsPerTenRon: 10,
+    driverThreshold: 250,
+    championThreshold: 750,
+    legendThreshold: 1500,
+    welcomeBonusPoints: 50,
+    birthdayBonusPoints: 150,
   };
+  const account = data?.account;
+  const rewards = data?.rewards || [];
 
-  const handleSelectProfile = async (profile: Profile) => {
-    playSound('click');
-    let pwd = 'password';
-    try {
-      const dbStr = localStorage.getItem('mock_users_db');
-      if (dbStr) {
-        const db = JSON.parse(dbStr);
-        if (db[profile.email] && db[profile.email].password) {
-          pwd = db[profile.email].password;
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
+  const tiers = [
+    {
+      id: 'ROOKIE',
+      title: 'Rookie',
+      minPts: 0,
+      perks: ['50 welcome points on signup', 'Earn points on every RON spent', 'Redeem espresso rewards'],
+    },
+    {
+      id: 'DRIVER',
+      title: 'Driver',
+      minPts: rule.driverThreshold,
+      perks: ['Morning croissant & coffee voucher access', 'Early event seat booking window', 'Annual birthday reward'],
+    },
+    {
+      id: 'CHAMPION',
+      title: 'Champion',
+      minPts: rule.championThreshold,
+      perks: ['55 RON Paddock Brunch vouchers', 'Priority Pit-Wall Terrace table requests', 'Cupping lab invitations'],
+    },
+    {
+      id: 'LEGEND',
+      title: 'Legend',
+      minPts: rule.legendThreshold,
+      perks: ['110 RON VIP Tasting Flight rewards', 'Parc Fermé VIP Suite priority', 'Complimentary Race Weekend drink'],
+    },
+  ];
 
-    const res = await signIn(profile.email, pwd, true, profile.name);
-    if (res.error) {
-      setError(res.error);
-      playSound('error');
-    } else {
-      playSound('success');
-      setError(null);
-      // Initialize driver data if new
-      const currentMeta = res.error ? {} : user?.user_metadata || {};
-      if (!currentMeta.ersPoints) {
-        updateUserMetadata({
-          ersPoints: 1200,
-          licenseTier: 'PRO',
-          savedTelemetry: [
-            { name: 'Quali Espresso', force: 9.5, heat: 96.0 }
-          ]
-        });
-      }
-      router.push('/paddock-club');
-    }
-  };
+  const nextThreshold = !account
+    ? rule.driverThreshold
+    : account.lifetimePoints < rule.driverThreshold
+    ? rule.driverThreshold
+    : account.lifetimePoints < rule.championThreshold
+    ? rule.championThreshold
+    : account.lifetimePoints < rule.legendThreshold
+    ? rule.legendThreshold
+    : rule.legendThreshold;
 
-  const allProfiles = [...DEFAULT_PROFILES, ...customProfiles];
+  const progressPct = account
+    ? Math.min(100, Math.round((account.lifetimePoints / nextThreshold) * 100))
+    : 0;
+
+  const qrPayload = JSON.stringify({
+    pass: 'APEX_PADDOCK_PASS',
+    memberCode: account?.memberCode || 'PP-GUEST-PREVIEW',
+    tier: account?.tier || 'ROOKIE',
+    points: account?.points ?? rule.welcomeBonusPoints,
+  });
 
   return (
-    <>
-      <Navbar />
-      <main className="min-h-[100dvh] bg-[#050508] pt-32 pb-20 px-6 relative overflow-hidden">
-        {/* Background Gradients */}
-        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-racing-red/10 blur-[100px] pointer-events-none" />
-        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-blue-600/10 blur-[100px] pointer-events-none" />
-        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10 pointer-events-none mix-blend-overlay" />
-
-        <div className="max-w-5xl mx-auto relative z-10">
-          
-          {!user ? (
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="max-w-xl mx-auto"
+    <main className="min-h-screen bg-[#07070b] text-white pt-28 pb-24 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-14">
+        {networkError && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-red-950/70 border border-red-500/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-100"
+          >
+            <span>{networkError}</span>
+            <button
+              type="button"
+              onClick={loadLoyalty}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-[10px] font-black uppercase cursor-pointer shrink-0"
             >
-              <div className="glass p-8 rounded-2xl border border-white/10 relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-racing-red to-transparent" />
-                
-                {!showManualForm ? (
-                  <>
-                    <div className="flex justify-center mb-6">
-                      <div className="w-16 h-16 rounded-full bg-racing-red/10 flex items-center justify-center border border-racing-red/30">
-                        <User size={24} className="text-racing-red" />
-                      </div>
-                    </div>
-                    
-                    <h1 className="font-orbitron text-3xl font-black text-white text-center mb-2 tracking-tighter uppercase">Paddock Access</h1>
-                    <p className="text-white/40 text-center font-mono text-xs mb-8 uppercase tracking-widest">Select Driver Profile to Connect</p>
-
-                    {error && (
-                      <div className="p-3 bg-red-500/10 border border-red-500/30 rounded text-red-500 text-xs font-mono text-center mb-6">
-                        {error}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                      {allProfiles.map((profile, i) => (
-                        <motion.button
-                          key={profile.email}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: i * 0.05 }}
-                          onClick={() => handleSelectProfile(profile)}
-                          className="glass p-4 rounded-xl border border-white/10 hover:border-racing-red/50 text-left flex items-center gap-4 transition-all duration-300 hover:bg-white/5 hover:translate-y-[-2px] group relative overflow-hidden"
-                        >
-                          <div className="absolute top-0 right-0 w-16 h-16 bg-racing-red/5 blur-[20px] pointer-events-none group-hover:bg-racing-red/10 transition-colors" />
-                          <div className={`w-12 h-12 rounded-full bg-black/40 border flex items-center justify-center text-xl font-black font-orbitron group-hover:scale-110 transition-transform ${getRoleColor(profile.role)}`}>
-                            {profile.avatar}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="font-orbitron text-sm font-bold text-white truncate">{profile.name}</span>
-                              <span className={`font-mono text-[8px] px-1.5 py-0.5 rounded font-black tracking-widest uppercase ${
-                                profile.role === 'CEO' ? 'bg-racing-red text-white shadow-[0_0_10px_rgba(225,6,0,0.3)]' :
-                                profile.role === 'MANAGER' ? 'bg-orange-500 text-black font-bold' :
-                                profile.role === 'EMPLOYEE' ? 'bg-blue-500 text-white' :
-                                'bg-white/10 text-white/60'
-                              }`}>
-                                {profile.role}
-                              </span>
-                            </div>
-                            <span className="block font-mono text-[10px] text-white/40 truncate">{profile.email}</span>
-                          </div>
-                        </motion.button>
-                      ))}
-
-                      <motion.button
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: allProfiles.length * 0.05 }}
-                        onClick={() => { playSound('click'); setShowManualForm(true); setError(null); }}
-                        className="glass p-4 rounded-xl border border-white/5 border-dashed hover:border-white/30 text-left flex items-center gap-4 transition-all duration-300 hover:bg-white/5 hover:translate-y-[-2px] group"
-                      >
-                        <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center text-white/40 group-hover:text-white transition-colors">
-                          <Plus size={20} />
-                        </div>
-                        <div>
-                          <span className="font-orbitron text-sm font-bold text-white/60 group-hover:text-white block transition-colors uppercase">Custom Access</span>
-                          <span className="font-mono text-[10px] text-white/30 group-hover:text-white/40 transition-colors uppercase">Enter driver details</span>
-                        </div>
-                      </motion.button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      onClick={() => {
-                        playSound('click');
-                        setSelectedProfile(null);
-                        setShowManualForm(false);
-                        setError(null);
-                      }}
-                      className="flex items-center gap-1.5 text-white/40 hover:text-white font-mono text-xs uppercase mb-6 transition-colors"
-                    >
-                      <ChevronLeft size={14} /> Back to Profiles
-                    </button>
-
-                    <div className="flex flex-col items-center mb-6">
-                      <div className="w-16 h-16 rounded-full bg-racing-red/10 flex items-center justify-center border border-racing-red/30 mb-3">
-                        <Lock size={20} className="text-racing-red" />
-                      </div>
-                      <h2 className="font-orbitron text-xl font-bold text-white uppercase tracking-tight">Custom Access</h2>
-                      <p className="text-white/40 font-mono text-xs mt-1">Enter your credentials below</p>
-                    </div>
-
-                    <form onSubmit={handleLogin} className="space-y-6">
-                      {error && (
-                        <div className="p-3 bg-red-500/10 border border-red-500/30 rounded text-red-500 text-xs font-mono text-center">
-                          {error}
-                        </div>
-                      )}
-                      
-                      {showManualForm && (
-                        <div className="space-y-2">
-                          <label className="font-orbitron text-[10px] text-white/50 tracking-widest uppercase">Driver ID (Email)</label>
-                          <input 
-                            type="email" 
-                            value={email}
-                            onChange={e => setEmail(e.target.value)}
-                            className="w-full bg-black/50 border border-white/10 rounded-lg p-3 text-white font-mono text-sm focus:border-racing-red focus:outline-none transition-colors"
-                            required
-                          />
-                        </div>
-                      )}
-                      
-                      <div className="space-y-2">
-                        <label className="font-orbitron text-[10px] text-white/50 tracking-widest uppercase">Clearance Code (Password)</label>
-                        <div className="relative">
-                          <input 
-                            type={showPassword ? "text" : "password"} 
-                            value={password}
-                            onChange={e => setPassword(e.target.value)}
-                            className="w-full bg-black/50 border border-white/10 rounded-lg p-3 pr-12 text-white font-mono text-sm focus:border-racing-red focus:outline-none transition-colors"
-                            required
-                            placeholder={selectedProfile ? "Enter password" : ""}
-                          />
-                          <button 
-                            type="button"
-                            onClick={() => { playSound('click'); setShowPassword(!showPassword); }}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white transition-colors p-1"
-                          >
-                            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                      </div>
-
-                      <button type="submit" className="w-full btn-racing group">
-                        <span className="font-orbitron text-sm font-black relative z-10 flex items-center justify-center gap-2">
-                          <Unlock size={16} /> INITIALIZE TELEMETRY
-                        </span>
-                      </button>
-                    </form>
-                  </>
-                )}
+              Retry
+            </button>
+          </div>
+        )}
+        {/* Hero */}
+        <section className="rounded-3xl bg-gradient-to-br from-racing-red/20 via-zinc-900 to-black border border-racing-red/35 p-8 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-racing-red/20 border border-racing-red/40 text-racing-red font-orbitron text-xs font-bold uppercase tracking-widest">
+              <Award size={14} />
+              <span>APEX Digital Membership</span>
+            </div>
+            <h1 className="font-orbitron text-3xl sm:text-5xl font-black uppercase tracking-tight">
+              Digital Paddock Pass
+            </h1>
+            <p className="text-sm sm:text-base text-white/70 max-w-2xl leading-relaxed">
+              Earn {rule.pointsPerTenRon} points for every 10 RON spent across our cafés and bistros. Present your scannable Digital Paddock Pass card at any venue or redeem points and personalized tier offers automatically during Order Ahead.
+            </p>
+            {!user ? (
+              <div className="flex flex-wrap gap-3 pt-2">
+                <Link
+                  href="/auth"
+                  className="px-6 py-3.5 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-xs font-black uppercase tracking-widest"
+                >
+                  Enroll Free (+{rule.welcomeBonusPoints} Welcome Pts)
+                </Link>
+                <Link
+                  href="/menu"
+                  className="px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-orbitron text-xs font-bold uppercase tracking-widest"
+                >
+                  Browse Menu
+                </Link>
               </div>
-            </motion.div>
-          ) : (
-            <div className="space-y-8">
-              {/* Dashboard Header */}
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-white/10">
-                <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
-                  <div className="flex items-center gap-3 mb-2">
-                    <Shield size={16} className="text-racing-red" />
-                    <span className="font-mono text-xs text-racing-red tracking-widest uppercase">Telemetry Link Active</span>
+            ) : (
+              <div className="flex flex-wrap gap-3 pt-2">
+                <Link
+                  href="/order-ahead"
+                  className="px-6 py-3.5 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-xs font-black uppercase tracking-widest inline-flex items-center gap-2"
+                >
+                  <ShoppingBag size={15} />
+                  Redeem Points in Order Ahead
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleClaimBirthday}
+                  className="px-5 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-orbitron text-xs font-bold uppercase tracking-widest inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Gift size={15} className="text-racing-red" />
+                  Claim Birthday Bonus (+{rule.birthdayBonusPoints} Pts)
+                </button>
+              </div>
+            )}
+            {bdayMsg && <p className="text-xs text-emerald-300 font-medium">{bdayMsg}</p>}
+          </div>
+
+          {/* Digital Paddock Pass Membership Card with QR */}
+          <div className="lg:col-span-5">
+            <div className="rounded-3xl bg-[#0b0b12] border border-white/20 p-6 sm:p-7 shadow-2xl space-y-5 relative overflow-hidden">
+              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-racing-red via-white to-racing-red" />
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[10px] text-racing-red uppercase tracking-widest font-bold">
+                    APEX PADDOCK PASS • CREDENTIAL
                   </div>
-                  <h1 className="font-orbitron text-4xl md:text-5xl font-black text-white uppercase tracking-tighter flex items-center gap-4 flex-wrap">
-                    {user.user_metadata?.full_name || 'Driver'} Profile
-                    {role === 'CEO' && (
-                      <span className="px-3 py-1 bg-racing-red text-white text-lg font-black tracking-widest rounded uppercase shadow-[0_0_15px_#E10600]">
-                        CEO
-                      </span>
-                    )}
-                  </h1>
-                </motion.div>
-                
-                <div className="flex gap-4">
-
-                  {/* Command Center Quick Access for CEO */}
-                  {role === 'CEO' && (
-                    <motion.button 
-                      initial={{ opacity: 0, x: 20 }} 
-                      animate={{ opacity: 1, x: 0 }}
-                      onClick={() => {
-                        playSound('scanner');
-                        window.location.href = '/command-center';
-                      }}
-                      className="px-6 py-2 rounded bg-racing-red text-white font-orbitron text-xs font-black tracking-widest uppercase transition-all shadow-[0_0_20px_#E10600] hover:scale-105"
-                    >
-                      ENTER COMMAND CENTER
-                    </motion.button>
-                  )}
-
-                  <motion.button 
-                    initial={{ opacity: 0, x: 20 }} 
-                    animate={{ opacity: 1, x: 0 }}
-                    onClick={() => {
-                      localStorage.clear();
-                      sessionStorage.clear();
-                      window.location.reload();
-                    }}
-                    className="hidden md:block px-6 py-2 rounded border border-racing-red/50 text-racing-red hover:bg-racing-red hover:text-white font-orbitron text-xs font-bold tracking-widest uppercase transition-all"
-                  >
-                    Delete Account
-                  </motion.button>
-                  
-                  <motion.button 
-                    initial={{ opacity: 0, x: 20 }} 
-                    animate={{ opacity: 1, x: 0 }}
-                    onClick={handleLogout}
-                    className="px-6 py-2 rounded border border-white/10 text-white/50 hover:bg-white/5 hover:text-white font-orbitron text-xs font-bold tracking-widest uppercase transition-all"
-                  >
-                    Logout
-                  </motion.button>
+                  <div className="font-orbitron text-lg font-black uppercase mt-0.5">
+                    {user ? user.fullName : 'APEX Guest Driver'}
+                  </div>
+                  <div className="font-mono text-[11px] text-white/50">
+                    ID: {account?.memberCode || 'PP-PREVIEW'}
+                  </div>
+                </div>
+                <div className="p-2 rounded-xl bg-white shrink-0" title="Scannable Paddock Pass Credential">
+                  <QRCodeSVG value={qrPayload} size={68} level="M" />
                 </div>
               </div>
 
-              {/* Dashboard Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                
-                {/* ERS Stats Card */}
-                <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="md:col-span-4 glass rounded-2xl p-6 border border-white/10 relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-pit-yellow/10 blur-[50px]" />
-                  <div className="flex items-center justify-between mb-8">
-                    <h3 className="font-orbitron text-sm font-bold text-white/50 uppercase tracking-widest">ERS Battery</h3>
-                    <Zap size={18} className="text-pit-yellow" />
+              <div className="grid grid-cols-2 gap-4 pt-1">
+                <div className="p-3.5 rounded-2xl bg-zinc-900 border border-white/10">
+                  <div className="text-[10px] font-mono text-white/50">AVAILABLE POINTS</div>
+                  <div className="font-orbitron text-2xl font-black text-white mt-0.5">
+                    {account ? account.points : rule.welcomeBonusPoints}
                   </div>
-                  <div className="space-y-2 mb-6">
-                    <span className="font-orbitron text-5xl font-black text-white tracking-tighter">{ersPoints}</span>
-                    <span className="font-mono text-xs text-white/40 block">Loyalty Points Available</span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-zinc-900 border border-white/10">
+                  <div className="text-[10px] font-mono text-white/50">CURRENT TIER</div>
+                  <div className="font-orbitron text-xl font-black text-racing-red mt-1 flex items-center gap-1.5">
+                    <Trophy size={16} />
+                    <span>{account ? account.tier : 'ROOKIE'}</span>
                   </div>
-                  <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-pit-yellow/50 to-pit-yellow transition-all duration-1000" style={{ width: `${Math.min(100, (ersPoints / 2000) * 100)}%` }} />
-                  </div>
-                  <div className="mt-2 flex justify-between font-mono text-[10px] text-white/30">
-                    <span>0</span>
-                    <span>NEXT TIER: 2000</span>
-                  </div>
-                </motion.div>
+                </div>
+              </div>
 
-                {/* License Tier Card */}
-                <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="md:col-span-8 glass rounded-2xl p-6 border border-white/10 relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-racing-red/10 blur-[50px]" />
-                  <div className="flex items-center justify-between mb-6">
-                    <h3 className="font-orbitron text-sm font-bold text-white/50 uppercase tracking-widest">Super License Status</h3>
-                    <Trophy size={18} className="text-racing-red" />
+              {account && (
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[11px] font-mono text-white/60">
+                    <span>Lifetime XP: {account.lifetimePoints} pts</span>
+                    <span>Next Milestone: {nextThreshold} pts</span>
                   </div>
-                  
-                  <div className="flex items-center gap-6">
-                    <div className="w-24 h-24 rounded-full border-4 border-racing-red/30 flex items-center justify-center bg-black/50 relative">
-                      <div className="absolute inset-0 rounded-full border-4 border-racing-red border-t-transparent animate-spin-slow" />
-                      <span className="font-orbitron text-2xl font-black text-white">{licenseTier.charAt(0)}</span>
-                    </div>
-                    <div>
-                      <h2 className="font-orbitron text-3xl font-black text-racing-red uppercase tracking-tighter">
-                        {role === 'CEO' ? 'COMMANDER' : `${licenseTier} CLASS`}
-                      </h2>
-                      <p className="font-mono text-xs text-white/50 mt-2 max-w-sm">
-                        {role === 'CEO' 
-                          ? 'You have ultimate override capabilities, global Defcon 1 access, and total platform control.' 
-                          : 'You have access to custom telemetry blending, early access to new compound roasts, and priority paddock shipping.'}
-                      </p>
-                    </div>
-                    <div className="ml-auto hidden md:block bg-white p-2 rounded-xl border-4 border-racing-red/20 shadow-[0_0_20px_rgba(225,6,0,0.2)] hover:scale-105 transition-transform">
-                       <QRCodeSVG value={`apex-pass-${user.id || 'demo'}`} size={80} fgColor="#0A0A0F" bgColor="#FFFFFF" />
-                    </div>
+                  <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full bg-racing-red rounded-full transition-all"
+                      style={{ width: `${progressPct}%` }}
+                    />
                   </div>
-                </motion.div>
+                </div>
+              )}
 
-                {/* Saved Telemetry */}
-                <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="md:col-span-6 glass rounded-2xl p-6 border border-white/10">
-                  <div className="flex items-center justify-between mb-6">
-                    <h3 className="font-orbitron text-sm font-bold text-white/50 uppercase tracking-widest flex items-center gap-2">
-                      <Database size={16} /> Saved Setups
-                    </h3>
-                  </div>
-                  
-                  <div className="space-y-4">
-                    {savedTelemetry.length > 0 ? savedTelemetry.map((setup: any, i: number) => (
-                      <div key={i} className="p-4 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-colors cursor-pointer group">
-                        <div className="flex justify-between items-center mb-3">
-                          <span className="font-orbitron text-sm font-bold text-white">{setup.name}</span>
-                          <div className="flex gap-2">
-                            <button 
-                              onClick={() => handlePublish(setup)}
-                              disabled={publishedSetups[setup.name]}
-                              className={`px-2 py-0.5 rounded font-mono text-[9px] uppercase font-bold tracking-widest transition-colors ${publishedSetups[setup.name] ? 'bg-white/10 text-white/30' : 'bg-pit-yellow/20 text-pit-yellow hover:bg-pit-yellow hover:text-black'}`}
-                            >
-                              {publishedSetups[setup.name] ? 'Published' : 'Publish'}
-                            </button>
-                            <Crosshair size={14} className="text-white/30 group-hover:text-racing-red transition-colors" />
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
-                          <div>
-                            <span className="block font-mono text-[9px] text-white/40 mb-1">FORCE</span>
-                            <span className="font-orbitron text-xs text-pit-yellow font-bold">{setup.force} BAR</span>
-                          </div>
-                          <div>
-                            <span className="block font-mono text-[9px] text-white/40 mb-1">HEAT</span>
-                            <span className="font-orbitron text-xs text-racing-red font-bold">{setup.heat} °C</span>
-                          </div>
-                        </div>
-                      </div>
-                    )) : (
-                      <div className="p-8 text-center border border-white/5 border-dashed rounded-xl">
-                        <span className="font-mono text-xs text-white/30">NO SAVED SETUPS FOUND</span>
-                      </div>
-                    )}
-                  </div>
-                </motion.div>
-
-                {/* Recent Debriefs (Orders) */}
-                <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="md:col-span-6 glass rounded-2xl p-6 border border-white/10">
-                  <div className="flex items-center justify-between mb-6">
-                    <h3 className="font-orbitron text-sm font-bold text-white/50 uppercase tracking-widest flex items-center gap-2">
-                      <History size={16} /> Race Debriefs
-                    </h3>
-                  </div>
-                  
-                  <div className="space-y-3">
-                    {[
-                      { id: 'ORD-7742', item: 'V12 Dark Roast (1kg)', date: '2026-06-01', status: 'DELIVERED' },
-                      { id: 'ORD-7711', item: 'Carbon Ceramic Mug', date: '2026-05-15', status: 'DELIVERED' }
-                    ].map((order, i) => (
-                      <div key={i} className="flex items-center justify-between p-3 border-b border-white/5 last:border-0">
-                        <div>
-                          <span className="font-orbitron text-xs font-bold text-white block mb-1">{order.item}</span>
-                          <span className="font-mono text-[10px] text-white/40">{order.id} • {order.date}</span>
-                        </div>
-                        <span className="px-2 py-1 rounded bg-green-500/10 text-green-500 font-mono text-[9px] font-bold">
-                          {order.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-white/45">
+                <span>MULTI-VENUE ACCESS</span>
+                <span>CONSTANȚA • BUCUREȘTI</span>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* Personalized & Tier Offers */}
+        {offers.length > 0 && (
+          <section>
+            <span className="font-mono text-xs text-racing-red uppercase tracking-widest">
+              PERSONALIZED &amp; SEASONAL PERKS
+            </span>
+            <h2 className="font-orbitron text-2xl sm:text-3xl font-black uppercase mt-1 mb-6">
+              Your Eligible Offer Codes
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {offers.map((off) => (
+                <div
+                  key={off.id}
+                  className="rounded-3xl bg-zinc-900/85 border border-white/10 p-6 flex flex-col justify-between space-y-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-mono">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-racing-red/15 border border-racing-red/35 text-racing-red uppercase">
+                        {off.isPersonalized ? <Sparkles size={11} /> : <Tag size={11} />}
+                        {off.targetTier ? `${off.targetTier} EXCLUSIVE` : 'ALL GUESTS'}
+                      </span>
+                      <span className="text-white/55">Min {off.minOrderRon} RON</span>
+                    </div>
+                    <h3 className="font-orbitron text-base font-bold uppercase text-white">
+                      {off.title}
+                    </h3>
+                    <p className="text-xs text-white/65 leading-relaxed">{off.description}</p>
+                  </div>
+                  <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-emerald-400">
+                      CODE: {off.code}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {totalItems > 0 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await applyCoupon(off.code);
+                            openCart();
+                          }}
+                          className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-orbitron text-[10px] font-bold uppercase cursor-pointer"
+                        >
+                          Add to Cart
+                        </button>
+                      )}
+                      <Link
+                        href={`/order-ahead?promo=${encodeURIComponent(off.code)}`}
+                        className="px-3.5 py-2 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-[11px] font-bold uppercase"
+                      >
+                        Checkout
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 4 Reward Tiers */}
+        <section>
+          <span className="font-mono text-xs text-racing-red uppercase tracking-widest">
+            TIER PROGRESSION
+          </span>
+          <h2 className="font-orbitron text-2xl sm:text-3xl font-black uppercase mt-1 mb-6">
+            Four Championship Tiers
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {tiers.map((t) => {
+              const isCurrent = account?.tier === t.id;
+              return (
+                <div
+                  key={t.id}
+                  className={`rounded-3xl p-6 border flex flex-col justify-between space-y-4 ${
+                    isCurrent
+                      ? 'bg-racing-red/15 border-racing-red shadow-[0_0_24px_rgba(225,6,0,0.25)]'
+                      : 'bg-zinc-900/80 border-white/10'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-orbitron text-lg font-black uppercase">{t.title}</span>
+                      <Crown
+                        size={18}
+                        className={isCurrent ? 'text-racing-red' : 'text-white/30'}
+                      />
+                    </div>
+                    <div className="font-mono text-xs text-racing-red mt-1">
+                      {t.minPts === 0 ? 'Entry Tier (0+ pts)' : `${t.minPts}+ Lifetime Points`}
+                    </div>
+                    <ul className="mt-4 space-y-2 text-xs text-white/70">
+                      {t.perks.map((perk) => (
+                        <li key={perk} className="flex items-start gap-2">
+                          <CheckCircle2 size={14} className="text-racing-red shrink-0 mt-0.5" />
+                          <span>{perk}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  {isCurrent && (
+                    <div className="text-[10px] font-orbitron font-bold uppercase tracking-widest text-racing-red">
+                      ● Your Active Tier
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Redeemable Rewards Catalog */}
+        <section>
+          <span className="font-mono text-xs text-racing-red uppercase tracking-widest">
+            REDEEMABLE REWARDS
+          </span>
+          <h2 className="font-orbitron text-2xl sm:text-3xl font-black uppercase mt-1 mb-6">
+            Paddock Rewards Catalog
+          </h2>
+
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-44 rounded-3xl bg-zinc-900/60 animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {rewards.map((rw: any) => (
+                <article
+                  key={rw.id}
+                  className="rounded-3xl bg-zinc-900/85 border border-white/10 p-6 flex flex-col justify-between space-y-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-mono">
+                      <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-white uppercase">
+                        Min Tier: {rw.minTier}
+                      </span>
+                      <span className="text-racing-red font-bold">{rw.pointsCost} PTS</span>
+                    </div>
+                    <h3 className="font-orbitron text-base font-bold uppercase text-white">
+                      {rw.name}
+                    </h3>
+                    <p className="text-xs text-white/65 leading-relaxed">{rw.description}</p>
+                  </div>
+
+                  <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+                    <span className="font-orbitron text-sm font-black text-emerald-400">
+                      -{rw.valueRon} RON Value
+                    </span>
+                    <Link
+                      href="/order-ahead"
+                      className="px-4 py-2 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-[11px] font-bold uppercase"
+                    >
+                      Use at Checkout
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
-        </div>
-      </main>
-      <Footer />
-    </>
+        </section>
+
+        {/* Member Point History */}
+        {account?.transactions?.length > 0 && (
+          <section className="rounded-3xl bg-zinc-900/85 border border-white/10 p-6 sm:p-8 space-y-4">
+            <h2 className="font-orbitron text-lg font-bold uppercase">
+              Your Points &amp; Purchase History
+            </h2>
+            <div className="divide-y divide-white/10 text-xs">
+              {account.transactions.map((tx: any) => (
+                <div key={tx.id} className="py-3 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="font-medium text-white">{tx.description}</div>
+                    <div className="text-[11px] text-white/45 font-mono">
+                      {new Date(tx.createdAt).toLocaleString('ro-RO')} • {tx.type}
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono font-bold text-sm ${
+                      tx.points >= 0 ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  >
+                    {tx.points >= 0 ? `+${tx.points}` : tx.points} PTS
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </main>
   );
 }

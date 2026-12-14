@@ -1,0 +1,12 @@
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	@sw path /sw.js
+	header @sw {
+		Content-Type "application/javascript; charset=utf-8"
+		Cache-Control "no-cache, no-store, must-revalidate"
+		Service-Worker-Allowed "/"
+	}
+
+	reverse_proxy {$APP_UPSTREAM:coffeexf1:5173}
+}

@@ -1,261 +1,349 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Minus, Plus, Trash2, ShoppingCart, ArrowRight, Zap, CheckCircle } from 'lucide-react';
-import { useCart } from '@/context/CartContext';
-import { useSound } from '@/context/SoundContext';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import PitStopGameModal from '@/components/PitStopGameModal';
+import Image from 'next/image';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowRight, CheckCircle2, Minus, Plus, QrCode, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
+import { useCart } from '@/context/CartContext';
+import { useLocation } from '@/context/LocationContext';
+import { resilientFetch } from '@/lib/networkClient';
+
+export const TOMIS_65_TABLES = [
+  { id: '', label: 'Counter Pickup (Order Ahead)' },
+  { id: 'W1', label: 'Table W1 • Window Panorama' },
+  { id: 'T1', label: 'Table T1 • Interior Lounge' },
+  { id: 'T2', label: 'Table T2 • Interior Lounge' },
+  { id: 'TP1', label: 'Table TP1 • Pit-Wall Terrace' },
+  { id: 'SIM1', label: 'Pod SIM1 • Simulator Bay' },
+  { id: 'VIP1', label: 'Table VIP1 • Paddock Suite' },
+];
 
 export default function CartDrawer() {
-  const { items, isOpen, closeCart, removeItem, updateQuantity, totalItems, totalPrice, subtotal, bundleDiscount, weatherDiscount, weatherCondition, couponDiscount, appliedCoupon, removeCoupon } = useCart();
-  const { playSound } = useSound();
-  const [isGameOpen, setIsGameOpen] = useState(false);
+  const {
+    items,
+    isOpen,
+    closeCart,
+    removeLine,
+    updateLineQty,
+    clearCart,
+    totalItems,
+    subtotal,
+    couponDiscount,
+    appliedCoupon,
+    applyCoupon,
+    removeCoupon,
+    totalPrice,
+    selectedTable,
+    setSelectedTable,
+  } = useCart();
+  const { activeLocation } = useLocation();
+  const [liveTables, setLiveTables] = useState<Array<{ id: string; code: string; name: string }>>([]);
+  const [couponCodeInput, setCouponCodeInput] = useState('');
+  const [couponError, setCouponError] = useState<string | null>(null);
 
-  const handleCheckout = () => {
-    playSound('engine-rev');
+  useEffect(() => {
+    if (!isOpen || !activeLocation?.id) return;
+    let cancelled = false;
+    resilientFetch(`/api/v1/reservations?locationId=${activeLocation.id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.tables) {
+          setLiveTables(d.tables);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeLocation?.id]);
+
+  const checkoutParams = new URLSearchParams();
+  if (selectedTable === '__DELIVERY__') {
+    checkoutParams.set('mode', 'DELIVERY');
+  } else if (selectedTable) {
+    checkoutParams.set('mode', 'DINE_IN');
+    checkoutParams.set('table', selectedTable);
+  }
+  if (appliedCoupon) {
+    checkoutParams.set('promo', appliedCoupon);
+  }
+  const checkoutHref = checkoutParams.toString()
+    ? `/order-ahead?${checkoutParams.toString()}`
+    : '/order-ahead';
+
+  const handleApplyCartCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCouponError(null);
+    if (!couponCodeInput.trim()) return;
+    const ok = await applyCoupon(couponCodeInput);
+    if (!ok) {
+      setCouponError('Invalid or ineligible coupon for current subtotal.');
+    } else {
+      setCouponCodeInput('');
+    }
   };
 
   return (
-    <>
-      <AnimatePresence>
-        {isOpen && (
-          <>
-            {/* Backdrop */}
-            <motion.div
-              key="cart-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.3 }}
-              className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[90]"
-              onClick={closeCart}
-            />
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={closeCart}
+            className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm"
+          />
 
-            {/* Drawer */}
-            <motion.div
-              key="cart-drawer"
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed right-0 top-0 h-full w-full max-w-[480px] bg-[#0d0d14] border-l border-white/5 z-[95] flex flex-col overflow-hidden"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between p-8 border-b border-white/5 relative">
-                <div className="absolute inset-0 bg-gradient-to-r from-racing-red/5 to-transparent pointer-events-none" />
-                <div className="relative z-10">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-racing-red/10 rounded-lg">
-                      <ShoppingCart size={18} className="text-racing-red" />
-                    </div>
-                    <div>
-                      <h2 className="font-orbitron text-sm font-black tracking-[0.2em] text-white uppercase">Pitbox</h2>
-                      <p className="text-[10px] text-white/30 tracking-widest uppercase">{totalItems} item{totalItems !== 1 ? 's' : ''}</p>
-                    </div>
-                  </div>
+          <motion.aside
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+            aria-label="Order Cart"
+            className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-md bg-[#0b0b12] border-l border-white/10 flex flex-col shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+          >
+            {/* Header */}
+            <div className="p-5 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShoppingBag className="text-racing-red" size={20} />
+                <div>
+                  <h2 className="font-orbitron text-sm font-black uppercase tracking-wider text-white">
+                    Your Order Cart
+                  </h2>
+                  <p className="text-[11px] text-white/50 font-mono">
+                    {totalItems} item(s) • {activeLocation?.shortName || 'RON'}
+                  </p>
                 </div>
-                <button
-                  onClick={() => { closeCart(); playSound('click'); }}
-                  className="relative z-10 p-2 glass rounded-lg hover:bg-racing-red/20 hover:border-racing-red/30 transition-all text-white/50 hover:text-white"
-                >
-                  <X size={18} />
-                </button>
               </div>
+              <button
+                type="button"
+                onClick={closeCart}
+                aria-label="Close cart"
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
 
-              {/* Telemetry Line */}
-              <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-racing-red to-transparent opacity-50" />
-
-              {/* Items */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                <AnimatePresence>
-                  {items.length === 0 ? (
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      className="flex flex-col items-center justify-center h-full text-center py-20 space-y-6"
+            {/* Items */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {items.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-4">
+                  <ShoppingBag size={40} className="text-white/20" />
+                  <div>
+                    <p className="font-orbitron text-sm font-bold uppercase text-white/75">
+                      Your Cart Is Empty
+                    </p>
+                    <p className="text-xs text-white/50 mt-1 max-w-xs">
+                      Browse our specialty espresso, cold drinks, breakfast, and bistro dishes to start an Order Ahead or QR Table order.
+                    </p>
+                  </div>
+                  <Link
+                    href="/menu"
+                    onClick={closeCart}
+                    className="px-5 py-2.5 rounded-xl bg-racing-red text-white font-orbitron text-xs font-bold uppercase tracking-wider"
+                  >
+                    Explore Menu
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  {/* Quick QR / Dine-In Table Selector */}
+                  <div className="p-3.5 rounded-2xl bg-zinc-900/90 border border-white/10 space-y-2">
+                    <label
+                      htmlFor="cart-table-mode"
+                      className="flex items-center gap-1.5 font-orbitron text-[11px] font-bold uppercase text-racing-red"
                     >
-                      <div className="p-8 bg-white/5 rounded-full">
-                        <ShoppingCart size={48} className="text-white/10" />
+                      <QrCode size={13} />
+                      <span>Service Mode / Table Assignment</span>
+                    </label>
+                    <select
+                      id="cart-table-mode"
+                      value={selectedTable || ''}
+                      onChange={(e) => setSelectedTable(e.target.value || null)}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-xs text-white"
+                    >
+                      <option value="">Counter Pickup / Scheduled Order Ahead</option>
+                      {activeLocation?.deliveryEnabled && (
+                        <option value="__DELIVERY__">
+                          Courier Delivery (+{activeLocation.deliveryFeeRon ?? 15} RON • Min{' '}
+                          {activeLocation.deliveryMinOrderRon ?? 60} RON)
+                        </option>
+                      )}
+                      {(liveTables.length > 0
+                        ? liveTables.map((t) => ({
+                            id: t.code,
+                            label: `Dine-In Table ${t.code} • ${t.name}`,
+                          }))
+                        : TOMIS_65_TABLES.filter((t) => t.id)
+                      ).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {items.map((item) => (
+                    <div
+                      key={item.cartLineId}
+                      className="p-3.5 rounded-2xl bg-zinc-900/90 border border-white/10 flex gap-3.5"
+                    >
+                      <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-black shrink-0">
+                        <Image
+                          src={item.product.image || '/menu_espresso_turbo.png'}
+                          alt={item.product.name}
+                          fill
+                          sizes="64px"
+                          className="object-cover"
+                        />
                       </div>
-                      <div>
-                        <p className="font-orbitron text-sm font-black text-white/20 tracking-widest uppercase">Pitbox Empty</p>
-                        <p className="text-[10px] text-white/10 tracking-widest uppercase mt-2">Add some fuel to your order</p>
-                      </div>
-                      <button
-                        onClick={closeCart}
-                        className="btn-racing text-[10px] px-6 py-2"
-                      >
-                        Browse Menu
-                      </button>
-                    </motion.div>
-                  ) : (
-                    items.map((item) => (
-                      <motion.div
-                        key={`${item.product.id}-${item.size || 'default'}-${item.isSubscription ? 'sub' : 'oneoff'}-${item.eventDate || 'nodate'}`}
-                        layout
-                        initial={{ opacity: 0, x: 30 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: 30 }}
-                        className="glass border-white/5 rounded-xl p-4 flex gap-4 group hover:border-racing-red/20 transition-all"
-                      >
-                        {/* Product Image */}
-                        <div className="w-16 h-16 rounded-lg overflow-hidden bg-white/5 flex-shrink-0 relative">
-                          <img
-                            src={item.product.image}
-                            alt={item.product.name}
-                            className="w-full h-full object-cover opacity-70 group-hover:opacity-100 transition-opacity"
-                          />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-orbitron text-xs font-bold uppercase text-white leading-snug">
+                            {item.product.name}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => removeLine(item.cartLineId)}
+                            aria-label={`Remove ${item.product.name}`}
+                            className="text-white/40 hover:text-red-400 p-1 cursor-pointer"
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </div>
 
-                        {/* Info */}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex justify-between items-start gap-2">
-                            <div className="w-full">
-                              <p className="font-orbitron text-[11px] font-black text-white tracking-wider truncate">{item.product.name}</p>
-                              <div className="flex items-center gap-2 mt-1">
-                                <span className="px-1.5 py-0.5 bg-white/5 border border-white/10 rounded text-[7px] text-white/40 tracking-widest uppercase">
-                                  {item.product.category} {item.size && `• Size: ${item.size}`}
-                                </span>
-                                {item.eventDate && (
-                                  <span className="px-1.5 py-0.5 bg-yellow-400/10 border border-yellow-400/20 rounded text-[7px] text-yellow-400 tracking-widest uppercase flex items-center gap-1">
-                                    DATE: {item.eventDate}
-                                  </span>
-                                )}
-                                {item.product.stats && (
-                                  <span className="px-1.5 py-0.5 bg-racing-red/10 border border-racing-red/20 rounded text-[7px] text-racing-red tracking-widest uppercase flex items-center gap-1">
-                                    <Zap size={8} /> {item.product.stats.intensity || 'OPT'}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                        {item.customizationSummary && (
+                          <p className="text-[11px] text-white/60 mt-0.5">{item.customizationSummary}</p>
+                        )}
+                        {item.notes && (
+                          <p className="text-[11px] text-amber-300/85 italic mt-0.5">Note: {item.notes}</p>
+                        )}
+
+                        <div className="mt-3 flex items-center justify-between">
+                          <div className="inline-flex items-center gap-2 rounded-lg bg-black/60 border border-white/10 px-1.5 py-1">
                             <button
-                              onClick={() => { removeItem(item.product.id, item.size, item.isSubscription, item.eventDate); playSound('click'); }}
-                              className="p-1 text-white/20 hover:text-racing-red transition-colors flex-shrink-0"
+                              type="button"
+                              onClick={() => updateLineQty(item.cartLineId, item.quantity - 1)}
+                              aria-label="Decrease quantity"
+                              className="p-1 text-white/70 hover:text-white cursor-pointer"
                             >
-                              <Trash2 size={12} />
+                              <Minus size={12} />
+                            </button>
+                            <span className="font-mono text-xs font-bold w-5 text-center">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateLineQty(item.cartLineId, item.quantity + 1)}
+                              aria-label="Increase quantity"
+                              className="p-1 text-white/70 hover:text-white cursor-pointer"
+                            >
+                              <Plus size={12} />
                             </button>
                           </div>
 
-                          <div className="flex items-center justify-between mt-3">
-                            {/* Quantity Control */}
-                            <div className="flex items-center gap-2 glass rounded-lg px-2 py-1 border-white/5">
-                              <button
-                                onClick={() => { updateQuantity(item.product.id, item.quantity - 1, item.size, item.isSubscription, item.eventDate); playSound('click'); }}
-                                className="text-white/40 hover:text-white transition-colors"
-                              >
-                                <Minus size={12} />
-                              </button>
-                              <span className="font-orbitron text-[11px] font-black text-white w-4 text-center">{item.quantity}</span>
-                              <button
-                                onClick={() => { updateQuantity(item.product.id, item.quantity + 1, item.size, item.isSubscription, item.eventDate); playSound('click'); }}
-                                className="text-white/40 hover:text-white transition-colors"
-                              >
-                                <Plus size={12} />
-                              </button>
-                            </div>
-
-                            <span className="font-orbitron text-sm font-black text-racing-red">
-                              €{(item.product.price * item.quantity).toFixed(2)}
-                            </span>
-                          </div>
+                          <span className="font-orbitron text-xs font-black text-racing-red">
+                            {(item.product.price * item.quantity).toFixed(2)} RON
+                          </span>
                         </div>
-                      </motion.div>
-                    ))
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* Footer */}
-              {items.length > 0 && (
-                <div className="border-t border-white/5 p-6 space-y-4 bg-[#0a0a10]">
-                  {/* Coupon section */}
-                  <div className="py-1">
-                    {appliedCoupon ? (
-                      <div className="w-full py-2.5 px-4 rounded-xl border border-green-500/20 bg-green-500/5 text-green-400 font-orbitron text-[9px] font-black tracking-widest uppercase flex items-center justify-between">
-                        <span className="flex items-center gap-1.5"><CheckCircle size={10} /> Coupon PITSTOP15 Active (-15%)</span>
-                        <button 
-                          onClick={() => { removeCoupon(); playSound('click'); }} 
-                          className="text-white/40 hover:text-white uppercase text-[8px] font-mono font-normal transition-colors"
-                        >
-                          Remove
-                        </button>
                       </div>
-                    ) : (
-                      <button
-                        onClick={() => setIsGameOpen(true)}
-                        className="w-full py-3 px-4 rounded-xl border border-dashed border-racing-red/40 bg-racing-red/5 hover:bg-racing-red/10 text-racing-red transition-all font-orbitron text-[10px] font-black tracking-widest uppercase flex items-center justify-center gap-2 group"
-                      >
-                        <Zap size={12} className="group-hover:scale-125 transition-transform text-racing-red" />
-                        🏁 Win 15% Off: Take Pit Challenge
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Stats */}
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center text-[10px] text-white/30 uppercase tracking-widest">
-                      <span>Subtotal ({totalItems} items)</span>
-                      <span className="font-orbitron font-black text-white/60">€{subtotal.toFixed(2)}</span>
                     </div>
-                    {bundleDiscount > 0 && (
-                      <div className="flex justify-between items-center text-[10px] text-racing-red uppercase tracking-widest">
-                        <span>Pit Stop Bundle (10% Off)</span>
-                        <span className="font-orbitron font-black">-€{bundleDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {weatherDiscount > 0 && (
-                      <div className="flex justify-between items-center text-[10px] text-blue-400 uppercase tracking-widest">
-                        <span>Track Condition: {weatherCondition?.toUpperCase()}</span>
-                        <span className="font-orbitron font-black">-€{weatherDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {appliedCoupon && couponDiscount > 0 && (
-                      <div className="flex justify-between items-center text-[10px] text-green-400 uppercase tracking-widest">
-                        <span>Tire-Change Coupon ({appliedCoupon})</span>
-                        <span className="font-orbitron font-black">-€{couponDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center text-[10px] text-white/30 uppercase tracking-widest">
-                      <span>Pit Stop Fee</span>
-                      <span className="font-orbitron font-black text-green-400">FREE</span>
-                    </div>
-                    <div className="h-[1px] bg-white/5 my-2" />
-                    <div className="flex justify-between items-center">
-                      <span className="font-orbitron text-xs font-black tracking-widest text-white uppercase">Total</span>
-                      <span className="font-orbitron text-xl font-black text-racing-red">€{totalPrice.toFixed(2)}</span>
-                    </div>
-                  </div>
-
-                  {/* Live indicator */}
-                  <div className="flex items-center gap-2 text-[9px] text-white/30 uppercase tracking-widest">
-                    <Zap size={10} className="text-racing-red animate-pulse" />
-                    Secure PayPal checkout — end-to-end encrypted
-                  </div>
-
-                  {/* Checkout Button */}
-                  <Link href="/checkout" onClick={() => { closeCart(); handleCheckout(); }}>
-                    <button className="w-full btn-racing flex items-center justify-center gap-3 py-4 text-[11px]">
-                      <span>PROCEED TO CHECKOUT</span>
-                      <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-                    </button>
-                  </Link>
-
-                  <button
-                    onClick={() => { closeCart(); playSound('click'); }}
-                    className="w-full text-[10px] text-white/30 hover:text-white transition-colors font-orbitron tracking-widest uppercase"
-                  >
-                    Continue Shopping
-                  </button>
-                </div>
+                  ))}
+                </>
               )}
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+            </div>
 
-      <PitStopGameModal isOpen={isGameOpen} onClose={() => setIsGameOpen(false)} />
-    </>
+            {/* Footer */}
+            {items.length > 0 && (
+              <div className="p-5 border-t border-white/10 bg-black/70 space-y-3.5">
+                {/* Inline Coupon Box inside Cart */}
+                <form onSubmit={handleApplyCartCoupon} className="space-y-1.5">
+                  {appliedCoupon ? (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-emerald-300 font-bold">
+                        <CheckCircle2 size={13} />
+                        {appliedCoupon} (-{couponDiscount.toFixed(2)} RON)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={removeCoupon}
+                        className="text-white/60 hover:text-red-300 font-mono text-[11px] cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <Tag size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
+                        <input
+                          type="text"
+                          value={couponCodeInput}
+                          onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                          placeholder="Coupon (e.g. APEXWELCOME10)"
+                          aria-label="Coupon code"
+                          className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-zinc-900 border border-white/15 font-mono text-xs uppercase text-white"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-racing-red text-white font-orbitron text-[11px] font-bold uppercase cursor-pointer transition-colors"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  )}
+                  {couponError && <p className="text-[11px] text-amber-300">{couponError}</p>}
+                </form>
+
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between text-white/65">
+                    <span>Subtotal</span>
+                    <span className="font-mono">{subtotal.toFixed(2)} RON</span>
+                  </div>
+                  {couponDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-400">
+                      <span>Coupon Discount</span>
+                      <span className="font-mono">-{couponDiscount.toFixed(2)} RON</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-base font-orbitron font-black text-white pt-1 border-t border-white/10">
+                    <span>Total</span>
+                    <span className="text-racing-red">{totalPrice.toFixed(2)} RON</span>
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={clearCart}
+                    className="px-3.5 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-white/65 hover:text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  <Link
+                    href={checkoutHref}
+                    onClick={closeCart}
+                    className="flex-1 py-3.5 px-5 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(225,6,0,0.35)]"
+                  >
+                    <span>
+                      {selectedTable === '__DELIVERY__'
+                        ? 'Delivery Checkout'
+                        : selectedTable
+                        ? `Order to Table ${selectedTable}`
+                        : 'Proceed to Checkout'}
+                    </span>
+                    <ArrowRight size={15} />
+                  </Link>
+                </div>
+              </div>
+            )}
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

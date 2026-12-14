@@ -16,12 +16,12 @@ export default function PrivacyPage() {
       content: 'Your data is used to process orders, provide customer support, send order confirmations, and improve our services. We never sell your personal data to third parties.'
     },
     {
-      title: 'Stripe & Payments',
-      content: 'Payment processing is handled by Stripe, Inc. We never store your full card details. Stripe\'s privacy policy applies to payment data: stripe.com/privacy.'
+      title: 'Payments at Venue',
+      content: 'Orders placed through Order Ahead are settled directly at our café/bistro locations via POS terminal or cash in RON upon collection. No payment card numbers are collected or stored online.'
     },
     {
-      title: 'Supabase & Storage',
-      content: 'Your account data and order history are stored in Supabase (hosted in the EU). Data is protected with row-level security and encrypted at rest.'
+      title: 'Database & Local Storage',
+      content: 'Your account profile, reservations, loyalty points, and order history are stored securely in our relational database with hashed passwords (bcrypt) and HTTP-only signed session cookies.'
     },
     {
       title: 'Cookies',

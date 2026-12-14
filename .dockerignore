@@ -1,0 +1,16 @@
+node_modules
+.next
+.git
+.gitignore
+prisma/dev.db
+prisma/dev.db-journal
+prisma/dev.db-wal
+prisma/dev.db-shm
+.env
+.env.local
+.env.local.bak
+.env.production
+*.log
+android
+ios
+public/uploads

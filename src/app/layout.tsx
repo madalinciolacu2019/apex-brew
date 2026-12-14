@@ -1,78 +1,60 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono, Orbitron } from "next/font/google";
-import "./globals.css";
+import type { Metadata, Viewport } from 'next';
+import { Geist, Geist_Mono, Orbitron } from 'next/font/google';
+import './globals.css';
+import { Providers } from '@/components/Providers';
+import Navbar from '@/components/Navbar';
+import Footer from '@/components/Footer';
+import MobileBottomNav from '@/components/MobileBottomNav';
+import CookieBanner from '@/components/CookieBanner';
+import { getCanonicalSiteUrl } from '@/lib/siteConfig';
 
 const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+  variable: '--font-geist-sans',
+  subsets: ['latin'],
 });
 
 const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  variable: '--font-geist-mono',
+  subsets: ['latin'],
 });
 
 const orbitron = Orbitron({
-  variable: "--font-orbitron",
-  subsets: ["latin"],
-  weight: ["400", "700", "900"],
+  variable: '--font-orbitron',
+  subsets: ['latin'],
+  weight: ['400', '700', '900'],
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://apexbrews.com'),
-  title: "APEX BREWS | Precision-Engineered Motorsport Coffee",
-  description: "Experience the world's most advanced coffee roastery. Telemetry-driven, precision-roasted beans for maximum performance.",
-  keywords: ["motorsport coffee", "Apex Brews", "specialty coffee", "racing coffee", "telemetry roasting"],
-  authors: [{ name: "Apex Brews Team" }],
+  metadataBase: new URL(getCanonicalSiteUrl()),
+  applicationName: 'Coffee x F1',
+  title: 'Coffee x F1 | APEX Paddock Café & Bistro',
+  description:
+    'Precision specialty coffee, all-day bistro dining, table reservations, and Order Ahead in RON. Multi-location motorsport-inspired hospitality.',
+  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
-    title: "ApexBrews",
+    title: 'Coffee x F1',
+    statusBarStyle: 'black-translucent',
+  },
+  icons: {
+    icon: [
+      { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   formatDetection: {
     telephone: false,
   },
-  openGraph: {
-    title: "APEX BREWS | The Paddock Experience",
-    description: "Brewed for speed. Engineered for champions.",
-    type: "website",
-    locale: "en_US",
-    images: [
-      {
-        url: "/og-preview.png",
-        width: 1200,
-        height: 630,
-        alt: "Apex Brews Racing Experience",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "APEX BREWS Racing Experience",
-    description: "Precision in every drop. Join the Racing Experience.",
-    images: ["/og-preview.png"],
-  },
 };
 
-export const viewport = {
-  width: "device-width",
+export const viewport: Viewport = {
+  width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  viewportFit: 'cover',
+  themeColor: '#06070c',
+  interactiveWidget: 'resizes-content',
 };
-
-import { Providers } from "@/components/Providers";
-import Navbar from "@/components/Navbar";
-import LoadingScreen from "@/components/LoadingScreen";
-import CookieBanner from "@/components/CookieBanner";
-import DemoWarningBanner from "@/components/DemoWarningBanner";
-import Footer from "@/components/Footer";
-import F1Loader from "@/components/F1Loader";
-
-import EcosystemHeader from "@/components/EcosystemHeader";
-import { CursorGlow } from "@/components/CursorGlow";
-import LiveTimingTower from "@/components/LiveTimingTower";
-import { GoogleAnalytics } from '@next/third-parties/google';
 
 export default function RootLayout({
   children,
@@ -85,23 +67,16 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${orbitron.variable} h-full antialiased`}
     >
-      <body suppressHydrationWarning className="min-h-full flex flex-col bg-carbon-black text-white font-sans overflow-x-hidden">
-        <F1Loader />
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-[#07070b] text-white font-sans overflow-x-hidden"
+      >
         <Providers>
-          <LoadingScreen />
-          <EcosystemHeader />
           <Navbar />
-          <CursorGlow />
-          <LiveTimingTower />
-          <div className="flex-1">
-            {children}
-          </div>
-          {/* Site-wide persistent audio layer controller module */}
-
+          <div className="flex-1">{children}</div>
+          <MobileBottomNav />
           <Footer />
           <CookieBanner />
-          <DemoWarningBanner />
-          <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID || ''} />
         </Providers>
       </body>
     </html>

@@ -1,13 +1,14 @@
 import { MetadataRoute } from 'next';
+import { getCanonicalSiteUrl } from '@/lib/siteConfig';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://apexbrews.com';
+  const baseUrl = getCanonicalSiteUrl();
 
   return {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/admin/', '/checkout/', '/api/'],
+      disallow: ['/admin/', '/api/'],
     },
     sitemap: `${baseUrl}/sitemap.xml`,
   };

@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Award, Flag, Users } from 'lucide-react';
+import { Award } from 'lucide-react';
 import { useSound } from '@/context/SoundContext';
 
 export default function ReferralPage() {

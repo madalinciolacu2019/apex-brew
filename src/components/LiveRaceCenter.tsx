@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Timer, Map, Wind, Thermometer, CloudRain, Zap, Radio, ChevronRight } from 'lucide-react';
+import { Map, Thermometer, CloudRain, Zap, Radio, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getActiveRace, f1Races } from '@/lib/f1Calendar';
 

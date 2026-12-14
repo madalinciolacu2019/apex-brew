@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, Zap, Award, Target, Timer, Trophy, ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { Shield, Zap, Award, Target, Timer, Trophy, Play } from 'lucide-react';
 import { driverData, DriverStats } from '@/data/driverComparisonData';
 
 export const DriverComparisonTool: React.FC = () => {

@@ -1,24 +1,31 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useReducer } from 'react';
+import { CustomBlendSpecs } from '@/types/customBlend';
 
 export interface Product {
-  id: number;
+  id: string | number;
   name: string;
   category: string;
-  price: number;
+  price: number; // Price in RON
   image: string;
   description: string;
-  stats: { intensity: string; heat: string };
-  color: string;
+  stats?: { intensity: string; heat: string };
+  color?: string;
 }
 
 export interface CartItem {
+  cartLineId: string;
   product: Product;
   quantity: number;
   size?: string;
+  selectedOptionIds?: string[];
+  removedIngredients?: string[];
+  customizationSummary?: string;
+  notes?: string;
   isSubscription?: boolean;
   eventDate?: string;
+  customSpecs?: CustomBlendSpecs;
 }
 
 interface CartState {
@@ -26,10 +33,34 @@ interface CartState {
   isOpen: boolean;
 }
 
+function buildLineId(
+  productId: string | number,
+  selectedOptionIds?: string[],
+  removedIngredients?: string[],
+  size?: string,
+  notes?: string
+): string {
+  const opts = (selectedOptionIds || []).slice().sort().join(',');
+  const rem = (removedIngredients || []).slice().sort().join(',');
+  return `${String(productId)}::${opts}::${rem}::${size || ''}::${(notes || '').trim()}`;
+}
+
 type CartAction =
-  | { type: 'ADD_ITEM'; product: Product; size?: string; isSubscription?: boolean; eventDate?: string }
-  | { type: 'REMOVE_ITEM'; productId: number; size?: string; isSubscription?: boolean; eventDate?: string }
-  | { type: 'UPDATE_QUANTITY'; productId: number; quantity: number; size?: string; isSubscription?: boolean; eventDate?: string }
+  | {
+      type: 'ADD_ITEM';
+      product: Product;
+      quantity?: number;
+      size?: string;
+      selectedOptionIds?: string[];
+      removedIngredients?: string[];
+      customizationSummary?: string;
+      notes?: string;
+      customSpecs?: CustomBlendSpecs;
+    }
+  | { type: 'REMOVE_LINE'; cartLineId: string }
+  | { type: 'REMOVE_ITEM'; productId: string | number; size?: string }
+  | { type: 'UPDATE_LINE_QTY'; cartLineId: string; quantity: number }
+  | { type: 'UPDATE_QUANTITY'; productId: string | number; quantity: number; size?: string }
   | { type: 'CLEAR_CART' }
   | { type: 'TOGGLE_CART' }
   | { type: 'OPEN_CART' }
@@ -39,93 +70,88 @@ type CartAction =
 function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
     case 'HYDRATE': {
-      const merged: CartItem[] = [];
-      action.items.forEach(item => {
-        const size = item.size || undefined;
-        const isSub = !!item.isSubscription;
-        const eventDate = item.eventDate || undefined;
-        
-        const existing = merged.find(i => 
-          String(i.product.id) === String(item.product.id) && 
-          (i.size || undefined) === size && 
-          !!i.isSubscription === isSub && 
-          (i.eventDate || undefined) === eventDate
-        );
-        if (existing) {
-          existing.quantity += item.quantity;
-        } else {
-          merged.push({
-            ...item,
-            size,
-            isSubscription: isSub,
-            eventDate
-          });
-        }
-      });
-      return { ...state, items: merged };
+      const normalized = action.items
+        .filter((i) => i && i.product && i.product.id !== undefined)
+        .map((i) => ({
+          ...i,
+          cartLineId:
+            i.cartLineId ||
+            buildLineId(i.product.id, i.selectedOptionIds, i.removedIngredients, i.size, i.notes),
+        }));
+      return { ...state, items: normalized };
     }
     case 'ADD_ITEM': {
-      const size = action.size || undefined;
-      const isSub = !!action.isSubscription;
-      const eventDate = action.eventDate || undefined;
-      
-      const existing = state.items.find(i => 
-        String(i.product.id) === String(action.product.id) && 
-        (i.size || undefined) === size && 
-        !!i.isSubscription === isSub && 
-        (i.eventDate || undefined) === eventDate
+      const qty = action.quantity && action.quantity > 0 ? action.quantity : 1;
+      const lineId = buildLineId(
+        action.product.id,
+        action.selectedOptionIds,
+        action.removedIngredients,
+        action.size,
+        action.notes
       );
-      
-      const newItems = existing
-        ? state.items.map(i =>
-            (String(i.product.id) === String(action.product.id) && 
-             (i.size || undefined) === size && 
-             !!i.isSubscription === isSub && 
-             (i.eventDate || undefined) === eventDate)
-              ? { ...i, quantity: i.quantity + 1 }
-              : i
-          )
-        : [...state.items, { product: action.product, quantity: 1, size, isSubscription: isSub, eventDate }];
-      return { ...state, items: newItems };
-    }
-    case 'REMOVE_ITEM': {
-      const size = action.size || undefined;
-      const isSub = !!action.isSubscription;
-      const eventDate = action.eventDate || undefined;
-      return { 
-        ...state, 
-        items: state.items.filter(i => 
-          !(String(i.product.id) === String(action.productId) && 
-            (i.size || undefined) === size && 
-            !!i.isSubscription === isSub && 
-            (i.eventDate || undefined) === eventDate)
-        ) 
-      };
-    }
-    case 'UPDATE_QUANTITY': {
-      const size = action.size || undefined;
-      const isSub = !!action.isSubscription;
-      const eventDate = action.eventDate || undefined;
-      
-      if (action.quantity <= 0) {
-        return { 
-          ...state, 
-          items: state.items.filter(i => 
-            !(String(i.product.id) === String(action.productId) && 
-              (i.size || undefined) === size && 
-              !!i.isSubscription === isSub && 
-              (i.eventDate || undefined) === eventDate)
-          ) 
+      const existing = state.items.find((i) => i.cartLineId === lineId);
+      if (existing) {
+        return {
+          ...state,
+          items: state.items.map((i) =>
+            i.cartLineId === lineId ? { ...i, quantity: i.quantity + qty } : i
+          ),
         };
       }
       return {
         ...state,
-        items: state.items.map(i =>
-          (String(i.product.id) === String(action.productId) && 
-           (i.size || undefined) === size && 
-           !!i.isSubscription === isSub && 
-           (i.eventDate || undefined) === eventDate) 
-            ? { ...i, quantity: action.quantity } 
+        items: [
+          ...state.items,
+          {
+            cartLineId: lineId,
+            product: action.product,
+            quantity: qty,
+            size: action.size,
+            selectedOptionIds: action.selectedOptionIds || [],
+            removedIngredients: action.removedIngredients || [],
+            customizationSummary: action.customizationSummary || action.size,
+            notes: action.notes,
+            customSpecs: action.customSpecs,
+          },
+        ],
+      };
+    }
+    case 'REMOVE_LINE':
+      return {
+        ...state,
+        items: state.items.filter((i) => i.cartLineId !== action.cartLineId),
+      };
+    case 'REMOVE_ITEM':
+      return {
+        ...state,
+        items: state.items.filter((i) => String(i.product.id) !== String(action.productId)),
+      };
+    case 'UPDATE_LINE_QTY': {
+      if (action.quantity <= 0) {
+        return {
+          ...state,
+          items: state.items.filter((i) => i.cartLineId !== action.cartLineId),
+        };
+      }
+      return {
+        ...state,
+        items: state.items.map((i) =>
+          i.cartLineId === action.cartLineId ? { ...i, quantity: action.quantity } : i
+        ),
+      };
+    }
+    case 'UPDATE_QUANTITY': {
+      if (action.quantity <= 0) {
+        return {
+          ...state,
+          items: state.items.filter((i) => String(i.product.id) !== String(action.productId)),
+        };
+      }
+      return {
+        ...state,
+        items: state.items.map((i) =>
+          String(i.product.id) === String(action.productId)
+            ? { ...i, quantity: action.quantity }
             : i
         ),
       };
@@ -154,9 +180,26 @@ interface CartContextType {
   couponDiscount: number;
   appliedCoupon: string | null;
   totalPrice: number;
-  addItem: (product: Product, size?: string, isSubscription?: boolean, eventDate?: string) => void;
-  removeItem: (productId: number, size?: string, isSubscription?: boolean, eventDate?: string) => void;
-  updateQuantity: (productId: number, quantity: number, size?: string, isSubscription?: boolean, eventDate?: string) => void;
+  selectedTable: string | null;
+  setSelectedTable: (table: string | null) => void;
+  addItem: (
+    product: Product,
+    size?: string,
+    isSubscription?: boolean,
+    eventDate?: string,
+    customSpecs?: CustomBlendSpecs,
+    options?: {
+      quantity?: number;
+      selectedOptionIds?: string[];
+      removedIngredients?: string[];
+      customizationSummary?: string;
+      notes?: string;
+    }
+  ) => void;
+  removeLine: (cartLineId: string) => void;
+  updateLineQty: (cartLineId: string, quantity: number) => void;
+  removeItem: (productId: string | number, size?: string) => void;
+  updateQuantity: (productId: string | number, quantity: number, size?: string) => void;
   clearCart: () => void;
   openCart: () => void;
   closeCart: () => void;
@@ -166,53 +209,25 @@ interface CartContextType {
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
-
-const CART_STORAGE_KEY = 'apex-brews-cart';
-const COUPON_STORAGE_KEY = 'apex-brews-coupon';
+const CART_STORAGE_KEY = 'apex-paddock-cart-ron-v2';
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(cartReducer, { items: [], isOpen: false });
   const [appliedCoupon, setAppliedCoupon] = React.useState<string | null>(null);
-  const [couponDiscountRate, setCouponDiscountRate] = React.useState<number>(0);
-  const [weatherCondition, setWeatherCondition] = React.useState<string | null>(null);
-  const [weatherDiscountRate, setWeatherDiscountRate] = React.useState<number>(0);
+  const [couponFixedRon, setCouponFixedRon] = React.useState<number>(0);
+  const [selectedTable, setSelectedTable] = React.useState<string | null>(null);
 
-  // Hydrate from localStorage on mount
   useEffect(() => {
     try {
       const stored = localStorage.getItem(CART_STORAGE_KEY);
       if (stored) {
-        const items = JSON.parse(stored) as CartItem[];
-        dispatch({ type: 'HYDRATE', items });
-      }
-      
-      const storedCoupon = localStorage.getItem(COUPON_STORAGE_KEY);
-      const storedRate = localStorage.getItem('apex-brews-coupon-rate');
-      if (storedCoupon) {
-        setAppliedCoupon(storedCoupon);
-        setCouponDiscountRate(storedRate ? parseFloat(storedRate) : 0);
+        dispatch({ type: 'HYDRATE', items: JSON.parse(stored) });
       }
     } catch {
       // ignore
     }
-
-    // Fetch dynamic weather discount
-    const fetchWeather = async () => {
-      try {
-        const res = await fetch('/api/track-weather');
-        const data = await res.json();
-        if (data.discountActive) {
-          setWeatherCondition(data.condition);
-          setWeatherDiscountRate(data.discountPercentage / 100);
-        }
-      } catch {
-        // ignore
-      }
-    };
-    fetchWeather();
   }, []);
 
-  // Persist to localStorage on change
   useEffect(() => {
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(state.items));
@@ -221,45 +236,45 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state.items]);
 
+  const totalItems = state.items.reduce((sum, i) => sum + i.quantity, 0);
+  const subtotal = Number(
+    state.items.reduce((sum, i) => sum + i.product.price * i.quantity, 0).toFixed(2)
+  );
+
   const applyCoupon = async (code: string): Promise<boolean> => {
+    const clean = code.trim().toUpperCase();
+    if (!clean || subtotal <= 0) return false;
     try {
-      const res = await fetch('/api/coupon/validate', {
+      const res = await fetch('/api/v1/discounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({
+          action: 'validate',
+          code: clean,
+          subtotalRon: subtotal,
+        }),
       });
       const data = await res.json();
-      if (data.valid) {
-        setAppliedCoupon(data.code);
-        setCouponDiscountRate(data.discountRate || 0);
-        localStorage.setItem(COUPON_STORAGE_KEY, data.code);
-        localStorage.setItem('apex-brews-coupon-rate', String(data.discountRate || 0));
+      if (res.ok && data.valid) {
+        setAppliedCoupon(data.discount.code);
+        setCouponFixedRon(Number(data.discountRon) || 0);
         return true;
       }
     } catch {
-      // Network error — fail silently
+      // ignore
     }
     return false;
   };
 
   const removeCoupon = () => {
     setAppliedCoupon(null);
-    setCouponDiscountRate(0);
-    localStorage.removeItem(COUPON_STORAGE_KEY);
-    localStorage.removeItem('apex-brews-coupon-rate');
+    setCouponFixedRon(0);
   };
 
-  const totalItems = state.items.reduce((sum, i) => sum + i.quantity, 0);
-  const subtotal = state.items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
-  
-  // Bundle Discount: 10% off if cart has both coffee and merch
-  const hasCoffee = state.items.some(i => ['Espresso', 'Milk Based', 'Iced'].includes(i.product.category));
-  const hasMerch = state.items.some(i => i.product.category === 'Merchandise');
-  const bundleDiscount = (hasCoffee && hasMerch) ? subtotal * 0.10 : 0;
-  
-  const weatherDiscount = (subtotal - bundleDiscount) * weatherDiscountRate;
-  const couponDiscount = (subtotal - bundleDiscount - weatherDiscount) * couponDiscountRate;
-  const totalPrice = Math.max(0, subtotal - bundleDiscount - weatherDiscount - couponDiscount);
+  const couponDiscount = appliedCoupon
+    ? Number(Math.min(subtotal, couponFixedRon).toFixed(2))
+    : 0;
+  const totalPrice = Number(Math.max(0, subtotal - couponDiscount).toFixed(2));
 
   return (
     <CartContext.Provider
@@ -268,15 +283,32 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         isOpen: state.isOpen,
         totalItems,
         subtotal,
-        bundleDiscount,
-        weatherDiscount,
-        weatherCondition,
+        bundleDiscount: 0,
+        weatherDiscount: 0,
+        weatherCondition: null,
         couponDiscount,
         appliedCoupon,
         totalPrice,
-        addItem: (product, size, isSubscription, eventDate) => dispatch({ type: 'ADD_ITEM', product, size, isSubscription, eventDate }),
-        removeItem: (productId, size, isSubscription, eventDate) => dispatch({ type: 'REMOVE_ITEM', productId, size, isSubscription, eventDate }),
-        updateQuantity: (productId: number, quantity: number, size?: string, isSubscription?: boolean, eventDate?: string) => dispatch({ type: 'UPDATE_QUANTITY', productId, quantity, size, isSubscription, eventDate }),
+        selectedTable,
+        setSelectedTable,
+        addItem: (product, size, _isSubscription, _eventDate, customSpecs, options) =>
+          dispatch({
+            type: 'ADD_ITEM',
+            product,
+            size,
+            customSpecs,
+            quantity: options?.quantity,
+            selectedOptionIds: options?.selectedOptionIds,
+            removedIngredients: options?.removedIngredients,
+            customizationSummary: options?.customizationSummary,
+            notes: options?.notes,
+          }),
+        removeLine: (cartLineId) => dispatch({ type: 'REMOVE_LINE', cartLineId }),
+        updateLineQty: (cartLineId, quantity) =>
+          dispatch({ type: 'UPDATE_LINE_QTY', cartLineId, quantity }),
+        removeItem: (productId, size) => dispatch({ type: 'REMOVE_ITEM', productId, size }),
+        updateQuantity: (productId, quantity, size) =>
+          dispatch({ type: 'UPDATE_QUANTITY', productId, quantity, size }),
         clearCart: () => dispatch({ type: 'CLEAR_CART' }),
         openCart: () => dispatch({ type: 'OPEN_CART' }),
         closeCart: () => dispatch({ type: 'CLOSE_CART' }),

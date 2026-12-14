@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import { SoundProvider } from "@/context/SoundContext";
 import { CartProvider } from "@/context/CartContext";
 import { AuthProvider } from "@/context/AuthContext";
@@ -10,63 +10,56 @@ import CartDrawer from "@/components/CartDrawer";
 import AuthGuard from "@/components/AuthGuard";
 import BotEngine from "@/components/BotEngine";
 import { BookingProvider } from "@/context/BookingContext";
+import { EmailDispatchProvider } from "@/context/EmailDispatchContext";
+import EmailDispatchModal from "@/components/EmailDispatchModal";
 import { GlobalEventProvider } from "@/context/GlobalEventContext";
 import { GlobalEffects } from "@/components/GlobalEffects";
 import { DatabaseProvider } from "@/context/DatabaseContext";
-import CapacitorInit from "@/components/CapacitorInit";
+import { PwaProvider } from "@/context/PwaContext";
+import PwaManager from "@/components/PwaManager";
+import { LanguageProvider } from "@/context/LanguageContext";
+import { DriverLoyaltyProvider } from "@/context/DriverLoyaltyContext";
+import { LocationProvider } from "@/context/LocationContext";
+import DriverPassportModal from "@/components/DriverPassportModal";
+import WalletPassModal from "@/components/WalletPassModal";
+import VipWaitlistModal from "@/components/VipWaitlistModal";
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const wiped = localStorage.getItem('__auto_wipe_f1_merch_v3');
-      if (!wiped) {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && (key.startsWith('apex_') || key.startsWith('order_demo_') || key.startsWith('status_') || key.startsWith('profile_demo_') || key.startsWith('stock_prod_') || key.startsWith('price_prod_') || key.startsWith('active_prod_'))) {
-            keysToRemove.push(key);
-          }
-        }
-        keysToRemove.forEach(k => localStorage.removeItem(k));
-        localStorage.setItem('__auto_wipe_f1_merch_v3', 'true');
-        window.location.reload();
-      }
-    }
-
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').then((reg) => {
-          console.log('[PWA SW] Registered successfully with scope:', reg.scope);
-        }).catch((err) => {
-          console.error('[PWA SW] Registration failed:', err);
-        });
-      });
-    }
-  }, []);
-
   return (
-    <DatabaseProvider>
-      <CapacitorInit />
-      <AuthProvider>
-        <ActivityLogProvider>
-          <UIProvider>
-            <SoundProvider>
-              <BookingProvider>
-                <CartProvider>
-                  <CartDrawer />
-                  <BotEngine />
-                  <GlobalEventProvider>
-                    <GlobalEffects />
-                    <AuthGuard>
-                      {children}
-                    </AuthGuard>
-                  </GlobalEventProvider>
-                </CartProvider>
-              </BookingProvider>
-            </SoundProvider>
-          </UIProvider>
-        </ActivityLogProvider>
-      </AuthProvider>
-    </DatabaseProvider>
+    <LanguageProvider>
+      <LocationProvider>
+        <DriverLoyaltyProvider>
+          <DatabaseProvider>
+            <PwaProvider>
+              <AuthProvider>
+                <ActivityLogProvider>
+                  <UIProvider>
+                    <SoundProvider>
+                      <BookingProvider>
+                        <EmailDispatchProvider>
+                          <CartProvider>
+                            <CartDrawer />
+                            <BotEngine />
+                            <EmailDispatchModal />
+                            <DriverPassportModal />
+                            <WalletPassModal />
+                            <VipWaitlistModal />
+                            <GlobalEventProvider>
+                              <GlobalEffects />
+                              <PwaManager />
+                              <AuthGuard>{children}</AuthGuard>
+                            </GlobalEventProvider>
+                          </CartProvider>
+                        </EmailDispatchProvider>
+                      </BookingProvider>
+                    </SoundProvider>
+                  </UIProvider>
+                </ActivityLogProvider>
+              </AuthProvider>
+            </PwaProvider>
+          </DatabaseProvider>
+        </DriverLoyaltyProvider>
+      </LocationProvider>
+    </LanguageProvider>
   );
 }

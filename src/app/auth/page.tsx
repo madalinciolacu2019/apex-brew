@@ -1,413 +1,409 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useAuth } from '@/context/AuthContext';
-import { useSound } from '@/context/SoundContext';
-import { useRouter } from 'next/navigation';
-import { Flag, ArrowRight, Eye, EyeOff, Zap, AlertCircle, CheckCircle, AlertTriangle, ExternalLink } from 'lucide-react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { isFirebaseConfigured } from '@/lib/firebase';
-import { sendPasswordResetEmail } from 'firebase/auth';
+import { motion } from 'framer-motion';
+import { Eye, EyeOff, Flag, KeyRound, ShieldCheck, UserPlus, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 
-export default function AuthPage() {
-  const [tab, setTab] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [rememberMe, setRememberMe] = useState(true);
-  const [savedAccounts, setSavedAccounts] = useState<any[]>([]);
-
-  const { signIn, signUp, user, loading: authLoading } = useAuth();
-  const { playSound } = useSound();
+function AuthFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = searchParams.get('next');
+  const { user, signIn, signUp, refreshUser } = useAuth();
 
-  React.useEffect(() => {
-    if (!authLoading && user) {
-      router.push('/paddock-club');
-    }
-    
-    // Remember me email pre-fill
-    const savedEmail = localStorage.getItem('apex_remembered_email');
-    if (savedEmail) {
-      setEmail(savedEmail);
-    }
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [identifier, setIdentifier] = useState('');
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [birthday, setBirthday] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-    // Load saved accounts
-    try {
-      const dbStr = localStorage.getItem('mock_users_db');
-      if (dbStr) {
-        const db = JSON.parse(dbStr);
-        const accounts = Object.keys(db).map(email => ({
-          email,
-          ...db[email]
-        }));
-        setSavedAccounts(accounts);
+  useEffect(() => {
+    if (user) {
+      if (nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//')) {
+        router.replace(nextPath);
+      } else if (user.role === 'ADMIN' || user.role === 'MANAGER') {
+        router.replace('/admin');
+      } else if (user.role === 'KITCHEN' || user.role === 'STAFF') {
+        router.replace('/kitchen');
+      } else {
+        router.replace('/account');
       }
-    } catch (e) {
-      console.error("Could not parse mock db", e);
     }
-  }, [user, authLoading, router]);
-
-  const handleFastLogin = async (accountEmail: string, accountName: string) => {
-    setError(null);
-    setSuccess(null);
-    setLoading(true);
-    playSound('engine-rev');
-
-    const { error } = await signIn(accountEmail, 'fast-login', true, accountName);
-    if (error) {
-      setError(error);
-      playSound('click');
-      setLoading(false);
-    } else {
-      setSuccess('Session authenticated. Entering paddock...');
-      playSound('gear-shift');
-      setTimeout(() => router.push('/paddock-club'), 1500);
-    }
-  };
+  }, [user, nextPath, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSuccess(null);
-    setLoading(true);
-    playSound('engine-rev');
+    setSuccessMsg(null);
 
-    if (tab === 'login') {
-      const { error } = await signIn(email, password, rememberMe, name);
-      if (error) {
-        setError(error);
-        playSound('click');
-      } else {
-        if (rememberMe) {
-          localStorage.setItem('apex_remembered_email', email);
-        } else {
-          localStorage.removeItem('apex_remembered_email');
-        }
-        setSuccess('Session authenticated. Entering paddock...');
-        playSound('gear-shift');
-        setTimeout(() => router.push('/paddock-club'), 1500);
-      }
-    } else {
-      if (!name.trim()) { setError('Driver name is required.'); setLoading(false); return; }
-      const { error } = await signUp(email, password, name, rememberMe);
-      if (error) {
-        setError(error);
-        playSound('click');
-      } else {
-        if (rememberMe) {
-          localStorage.setItem('apex_remembered_email', email);
-        }
-        setSuccess('Registration confirmed. Check your email to verify your account.');
-        playSound('gear-shift');
-      }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('You are currently offline. Please connect via Wi-Fi or mobile data to sign in.');
+      return;
     }
-    setLoading(false);
+
+    setSubmitting(true);
+
+    try {
+      if (mode === 'login') {
+        const res = await signIn(identifier, password, true);
+        if (res.error) {
+          setError(res.error);
+        } else {
+          await refreshUser();
+        }
+      } else {
+        const res = await signUp(email, password, fullName, true, username, phone, birthday);
+        if (res.error) {
+          setError(res.error);
+        } else {
+          setSuccessMsg('Account created with 50 Paddock Pass welcome points! Redirecting...');
+          await refreshUser();
+        }
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const fillDemo = (demoId: string, demoPass: string) => {
+    setMode('login');
+    setError(null);
+    setIdentifier(demoId);
+    setPassword(demoPass);
   };
 
   return (
-    <main className="min-h-screen bg-carbon-black flex items-center justify-center px-4 relative overflow-hidden">
-      {/* Decorative BG */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(225,6,0,0.15),transparent_60%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,rgba(225,6,0,0.05),transparent_60%)]" />
-      <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-racing-red to-transparent" />
+    <main className="min-h-screen bg-[#07070b] text-white pt-28 pb-20 px-4 flex items-center justify-center relative overflow-hidden">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(225,6,0,0.14),transparent_50%)] pointer-events-none" />
 
-      {/* Grid Lines */}
-      <div className="absolute inset-0 opacity-5 pointer-events-none"
-        style={{ backgroundImage: 'repeating-linear-gradient(0deg,transparent,transparent 80px,rgba(255,255,255,0.5) 80px,rgba(255,255,255,0.5) 81px)', backgroundSize: '100% 81px' }}
-      />
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 relative z-10">
+        {/* Brand & Paddock Pass Pitch */}
+        <section className="lg:col-span-5 rounded-3xl bg-zinc-900/70 border border-white/10 p-8 flex flex-col justify-between">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-racing-red/15 border border-racing-red/30 text-racing-red text-[11px] font-orbitron font-bold uppercase tracking-widest mb-6">
+              <Flag size={13} />
+              <span>APEX Paddock Access</span>
+            </div>
+            <h1 className="font-orbitron text-2xl sm:text-3xl font-black uppercase tracking-tight leading-tight mb-4">
+              {mode === 'login' ? 'Sign In to Your Paddock Pass' : 'Join Paddock Pass Loyalty'}
+            </h1>
+            <p className="text-sm text-white/65 leading-relaxed mb-6">
+              Manage table reservations, Order Ahead pickups, dine-in pre-orders, and earn points on every RON spent across all APEX Café &amp; Bistro locations.
+            </p>
 
-      <motion.div
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
-        className="w-full max-w-md relative z-10"
-      >
-        {/* Logo */}
-        <Link href="/" className="flex items-center justify-center gap-3 mb-12 group">
-          <div className="bg-racing-red px-4 py-1.5 skew-x-[-15deg] transition-all duration-500 group-hover:shadow-[0_0_30px_#E10600]">
-            <span className="font-orbitron font-black text-2xl text-white skew-x-[15deg] tracking-tighter">APEX</span>
+            <ul className="space-y-3 text-xs text-white/75">
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 size={15} className="text-racing-red shrink-0" />
+                <span>50 welcome points immediately upon registration</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 size={15} className="text-racing-red shrink-0" />
+                <span>4 Tiers: Rookie, Driver, Champion &amp; Legend rewards</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 size={15} className="text-racing-red shrink-0" />
+                <span>Guest checkout also available anytime without signing in</span>
+              </li>
+            </ul>
           </div>
-          <span className="font-orbitron text-lg font-black tracking-[0.2em] text-white italic">BREWS</span>
-        </Link>
 
-        {/* Card */}
-        <div className="glass border-white/5 rounded-2xl overflow-hidden">
-          {/* Tab Bar */}
-          <div className="flex border-b border-white/5">
-            {(['login', 'signup'] as const).map((t) => (
+          {/* Local Development Quick-Login Credentials */}
+          <div className="mt-8 pt-6 border-t border-white/10">
+            <p className="font-orbitron text-[10px] uppercase tracking-widest text-white/50 mb-3 flex items-center gap-1.5">
+              <ShieldCheck size={13} className="text-racing-red" />
+              Quick Demo Credentials (Local Dev)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2">
               <button
-                key={t}
-                onClick={() => { setTab(t); setError(null); setSuccess(null); playSound('click'); }}
-                className={`flex-1 py-4 font-orbitron text-[10px] font-black tracking-[0.3em] uppercase transition-all relative ${
-                  tab === t ? 'text-white' : 'text-white/30 hover:text-white/60'
-                }`}
+                type="button"
+                onClick={() => fillDemo('admin', 'ApexAdmin2026!')}
+                className="text-left px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
               >
-                {tab === t && (
-                  <motion.div
-                    layoutId="auth-tab-bg"
-                    className="absolute inset-0 bg-racing-red/10"
-                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                  />
-                )}
-                <span className="relative z-10">{t === 'login' ? 'Enter Paddock' : 'Join Grid'}</span>
-                {tab === t && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-racing-red" />}
+                <div className="font-orbitron text-[10px] font-bold text-racing-red">ADMIN / RACE CONTROL</div>
+                <div className="font-mono text-[11px] text-white/75">admin • ApexAdmin2026!</div>
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => fillDemo('kitchen', 'ApexKitchen2026!')}
+                className="text-left px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
+              >
+                <div className="font-orbitron text-[10px] font-bold text-amber-400">KITCHEN &amp; BARISTA PASS</div>
+                <div className="font-mono text-[11px] text-white/75">kitchen • ApexKitchen2026!</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemo('driver', 'ApexDriver2026!')}
+                className="text-left px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
+              >
+                <div className="font-orbitron text-[10px] font-bold text-emerald-400">CUSTOMER (CHAMPION TIER)</div>
+                <div className="font-mono text-[11px] text-white/75">driver • ApexDriver2026!</div>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Form Card */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="lg:col-span-7 rounded-3xl bg-zinc-900/90 border border-white/10 p-6 sm:p-8 shadow-2xl"
+        >
+          <div className="flex gap-2 p-1 rounded-2xl bg-black/50 border border-white/10 mb-6">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+              }}
+              className={`flex-1 py-2.5 rounded-xl font-orbitron text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                mode === 'login' ? 'bg-racing-red text-white' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <KeyRound size={14} />
+              Log In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError(null);
+              }}
+              className={`flex-1 py-2.5 rounded-xl font-orbitron text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                mode === 'register' ? 'bg-racing-red text-white' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <UserPlus size={14} />
+              Create Account
+            </button>
           </div>
 
-          <div className="p-8">
-
-            {/* Supabase Not Configured Banner */}
-            {!isSupabaseConfigured && (
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mb-6 border border-pit-yellow/30 bg-pit-yellow/5 rounded-xl p-4 space-y-3"
-              >
-                <div className="flex items-center gap-2">
-                  <AlertTriangle size={14} className="text-pit-yellow flex-shrink-0" />
-                  <p className="font-orbitron text-[10px] font-black text-pit-yellow tracking-wider uppercase">Supabase Not Configured</p>
-                </div>
-                <p className="text-[10px] text-white/40 font-orbitron leading-relaxed">
-                  Add your Supabase keys to <span className="text-white/70 font-black">.env.local</span> to enable authentication.
-                </p>
-                <div className="bg-black/40 rounded-lg p-2.5 font-mono text-[9px] text-green-400 leading-relaxed">
-                  NEXT_PUBLIC_SUPABASE_URL=<span className="text-pit-yellow">https://xxx.supabase.co</span><br />
-                  NEXT_PUBLIC_SUPABASE_ANON_KEY=<span className="text-pit-yellow">eyJ...</span>
-                </div>
-                <a
-                  href="https://supabase.com/dashboard"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 text-[10px] font-orbitron font-black text-pit-yellow/70 hover:text-pit-yellow transition-colors tracking-widest uppercase"
-                >
-                  Open Supabase Dashboard
-                  <ExternalLink size={11} />
-                </a>
-              </motion.div>
+          <div aria-live="polite">
+            {error && (
+              <div className="mb-5 p-3.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs flex items-start gap-2.5">
+                <AlertCircle size={16} className="text-red-400 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
             )}
+            {successMsg && (
+              <div className="mb-5 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs flex items-start gap-2.5">
+                <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+          </div>
 
-            <AnimatePresence mode="wait">
-              <motion.form
-                key={tab}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.25 }}
-                onSubmit={handleSubmit}
-                className="space-y-5"
-              >
-                {tab === 'login' && savedAccounts.length > 0 && (
-                  <div className="space-y-2 mb-2">
-                    <label className="text-[9px] font-black text-white/30 uppercase tracking-[0.3em] font-orbitron">
-                      Saved Accounts
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'login' ? (
+              <div>
+                <label htmlFor="auth-identifier" className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5">
+                  Username or Email *
+                </label>
+                <input
+                  id="auth-identifier"
+                  name="identifier"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={identifier}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="admin or driver@apexpaddock.ro"
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
+                />
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="reg-fullname" className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5">
+                      Full Name *
                     </label>
-                    <div className="flex gap-3 overflow-x-auto pb-2 custom-scrollbar">
-                      {savedAccounts.map(acc => (
-                        <button
-                          key={acc.email}
-                          type="button"
-                          onClick={() => handleFastLogin(acc.email, acc.full_name)}
-                          className="flex items-center gap-3 bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/20 p-3 rounded-xl transition-all flex-shrink-0 min-w-[160px] text-left group"
-                        >
-                          <div className="w-8 h-8 rounded-full bg-racing-red/20 flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform">
-                            <span className="font-orbitron font-black text-[10px] text-racing-red uppercase">
-                              {(acc.full_name || acc.email)[0]}
-                            </span>
-                          </div>
-                          <div className="overflow-hidden">
-                            <div className="font-orbitron font-black text-xs text-white truncate">{acc.full_name || 'Driver'}</div>
-                            <div className="text-[9px] text-white/40 font-mono truncate">{acc.role || 'CUSTOMER'}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
+                    <input
+                      id="reg-fullname"
+                      name="fullName"
+                      type="text"
+                      required
+                      autoComplete="name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Alexandru Popescu"
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
+                    />
                   </div>
-                )}
+                  <div>
+                    <label htmlFor="reg-username" className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5">
+                      Username *
+                    </label>
+                    <input
+                      id="reg-username"
+                      name="username"
+                      type="text"
+                      required
+                      minLength={3}
+                      autoComplete="username"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="alex.popescu"
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
+                    />
+                  </div>
+                </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[9px] font-black text-white/30 uppercase tracking-[0.3em] font-orbitron">
-                    {tab === 'login' ? 'Driver Name (Optional)' : 'Driver Name'}
+                <div>
+                  <label htmlFor="reg-email" className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5">
+                    Email Address *
                   </label>
                   <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={tab === 'login' ? 'Leave blank to keep current name' : 'Your racing name'}
-                    required={tab === 'signup'}
-                    className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white text-sm placeholder:text-white/20 focus:outline-none focus:border-racing-red/50 transition-colors font-orbitron text-[11px]"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[9px] font-black text-white/30 uppercase tracking-[0.3em] font-orbitron">Email</label>
-                  <input
+                    id="reg-email"
+                    name="email"
                     type="email"
+                    required
+                    autoComplete="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="driver@team.com"
-                    required
-                    className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white text-sm placeholder:text-white/20 focus:outline-none focus:border-racing-red/50 transition-colors font-orbitron text-[11px]"
+                    placeholder="alex@example.ro"
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[9px] font-black text-white/30 uppercase tracking-[0.3em] font-orbitron">Password</label>
-                  <div className="relative">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="reg-phone" className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5">
+                      Phone Number
+                    </label>
                     <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      required
-                      className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 pr-12 text-white text-sm placeholder:text-white/20 focus:outline-none focus:border-racing-red/50 transition-colors font-orbitron text-[11px]"
+                      id="reg-phone"
+                      name="phone"
+                      type="tel"
+                      autoComplete="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+40 744 000 000"
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-white transition-colors"
-                    >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
+                  </div>
+                  <div>
+                    <label htmlFor="reg-birthday" className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5">
+                      Birthday (Annual Reward)
+                    </label>
+                    <input
+                      id="reg-birthday"
+                      name="birthday"
+                      type="date"
+                      autoComplete="bday"
+                      value={birthday}
+                      onChange={(e) => setBirthday(e.target.value)}
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
+                    />
                   </div>
                 </div>
+              </>
+            )}
 
-                {/* Remember Me Checkbox */}
-                <div className="flex items-center justify-between pb-2 pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => {
-                        setRememberMe(e.target.checked);
-                        playSound('click');
-                      }}
-                      className="w-4 h-4 rounded border-white/10 bg-white/5 text-racing-red focus:ring-0 focus:ring-offset-0 accent-racing-red cursor-pointer"
-                    />
-                    <span className="text-[10px] font-black text-white/50 uppercase tracking-[0.15em] font-orbitron hover:text-white transition-colors">
-                      Remember Me
-                    </span>
-                  </label>
-
-                  {tab === 'login' && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!email) {
-                          setError('Enter your email above, then click Forgot Password.');
-                          return;
-                        }
-                        playSound('click');
-                        setLoading(true);
-                        setError(null);
-                        try {
-                          if (isSupabaseConfigured) {
-                            await supabase.auth.resetPasswordForEmail(email, {
-                              redirectTo: `${window.location.origin}/auth`,
-                            });
-                          } else if (isFirebaseConfigured) {
-                            const { auth: fbAuth } = await import('@/lib/firebase');
-                            if (fbAuth) await sendPasswordResetEmail(fbAuth, email);
-                          }
-                          setSuccess('Password reset email sent! Check your inbox.');
-                        } catch {
-                          setError('Could not send reset email. Please try again.');
-                        } finally {
-                          setLoading(false);
-                        }
-                      }}
-                      className="text-[10px] font-black text-racing-red/60 hover:text-racing-red uppercase tracking-[0.15em] font-orbitron transition-colors"
-                    >
-                      Forgot Password?
-                    </button>
-                  )}
-                </div>
-
-                {/* Error / Success */}
-                <AnimatePresence>
-                  {error && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="flex items-center gap-3 bg-racing-red/10 border border-racing-red/30 rounded-lg px-4 py-3"
-                    >
-                      <AlertCircle size={14} className="text-racing-red flex-shrink-0" />
-                      <p className="text-racing-red text-[10px] font-orbitron">{error}</p>
-                    </motion.div>
-                  )}
-                  {success && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="flex items-center gap-3 bg-green-500/10 border border-green-500/30 rounded-lg px-4 py-3"
-                    >
-                      <CheckCircle size={14} className="text-green-400 flex-shrink-0" />
-                      <p className="text-green-400 text-[10px] font-orbitron">{success}</p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="auth-password" className="text-xs font-semibold uppercase tracking-wider text-white/80">
+                  Password *
+                </label>
+                {mode === 'login' ? (
+                  <Link href="/auth/reset-password" className="text-[11px] text-racing-red hover:underline font-medium">
+                    Forgot password?
+                  </Link>
+                ) : (
+                  <span id="pwd-hint" className="text-[11px] text-white/45">
+                    Minimum 8 characters
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={mode === 'register' ? 8 : 4}
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                  aria-describedby="pwd-hint"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="••••••••••••"
+                  className="w-full min-h-[48px] px-4 pr-12 py-3 rounded-xl bg-black/60 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
+                />
                 <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full btn-racing flex items-center justify-center gap-3 py-4 text-[11px] disabled:opacity-50 disabled:cursor-not-allowed"
+                  type="button"
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-white/50 hover:text-white cursor-pointer"
                 >
-                  {loading ? (
-                    <>
-                      <motion.div
-                        animate={{ rotate: 360 }}
-                        transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-                        className="w-4 h-4 border-2 border-white border-t-transparent rounded-full"
-                      />
-                      <span>AUTHENTICATING...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Zap size={14} />
-                      <span>{tab === 'login' ? 'ENTER PADDOCK' : 'JOIN THE GRID'}</span>
-                      <ArrowRight size={14} />
-                    </>
-                  )}
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
-              </motion.form>
-            </AnimatePresence>
-
-            {/* Divider */}
-            <div className="flex items-center gap-4 my-6">
-              <div className="flex-1 h-[1px] bg-white/5" />
-              <span className="text-[9px] text-white/20 font-orbitron tracking-widest">OR</span>
-              <div className="flex-1 h-[1px] bg-white/5" />
+              </div>
             </div>
 
-            <p className="text-center text-[9px] text-white/20 font-orbitron tracking-widest uppercase">
-              {tab === 'login' ? "No account? " : "Already racing? "}
-              <button
-                onClick={() => { setTab(tab === 'login' ? 'signup' : 'login'); setError(null); }}
-                className="text-racing-red hover:text-white transition-colors"
-              >
-                {tab === 'login' ? 'Join the Grid' : 'Enter Paddock'}
-              </button>
-            </p>
-          </div>
-        </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full min-h-[50px] py-3.5 px-6 rounded-xl bg-racing-red hover:bg-red-700 disabled:opacity-60 text-white font-orbitron text-xs font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(225,6,0,0.35)]"
+            >
+              <span>{submitting ? 'Logging In...' : mode === 'login' ? 'Log In' : 'Create Account & Claim 50 Pts'}</span>
+              <ArrowRight size={16} />
+            </button>
+          </form>
 
-        {/* Footer */}
-        <p className="text-center text-[9px] text-white/10 mt-8 font-orbitron tracking-widest uppercase">
-          By continuing, you agree to our{' '}
-          <Link href="/terms" className="text-white/20 hover:text-white transition-colors">Terms</Link>
-          {' & '}
-          <Link href="/privacy" className="text-white/20 hover:text-white transition-colors">Privacy Policy</Link>
-        </p>
-      </motion.div>
+          <div className="mt-6 pt-5 border-t border-white/10 space-y-3 text-xs text-white/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/10">
+              <span>Trouble signing in or account locked?</span>
+              <Link href="/support" className="text-racing-red hover:underline font-orbitron text-[11px] font-bold uppercase tracking-wider">
+                Ask AI Account Support →
+              </Link>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>Ordering without an account?</span>
+              <Link href="/order-ahead" className="text-racing-red hover:underline font-semibold">
+                Continue to Guest Order Ahead →
+              </Link>
+            </div>
+          </div>
+        </motion.section>
+      </div>
     </main>
+  );
+}
+
+export default function AuthPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#07070b] flex items-center justify-center text-white font-orbitron text-xs uppercase tracking-widest">
+          Loading Authentication...
+        </main>
+      }
+    >
+      <AuthFormContent />
+    </Suspense>
   );
 }

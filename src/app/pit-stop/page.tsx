@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Timer, ArrowLeft, Trophy, AlertOctagon, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Trophy, AlertOctagon, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useSound } from '@/context/SoundContext';
 import { useCart } from '@/context/CartContext';

@@ -13,19 +13,19 @@ export default function TermsPage() {
     },
     {
       title: 'Products & Orders',
-      content: 'All products are subject to availability. We reserve the right to refuse service or cancel orders at our discretion. Prices are in EUR and include applicable VAT. We may change prices without notice.'
+      content: 'All products are subject to availability at the selected location. Prices are displayed in RON (Romanian Leu) and include applicable VAT.'
     },
     {
       title: 'Payments',
-      content: 'Payments are processed securely via Stripe. By placing an order, you authorize the charge to your selected payment method. All sales are final; refunds are handled on a case-by-case basis within 24 hours of order placement.'
+      content: 'Orders are paid directly at the location (POS card/contactless or cash in RON at collection) or marked paid by authorized staff. No online card pre-charging is performed.'
     },
     {
       title: 'Accounts',
       content: 'You are responsible for maintaining the confidentiality of your account credentials. You must be at least 18 years old to create an account. Apex Brews reserves the right to suspend or terminate accounts for violations of these Terms.'
     },
     {
-      title: 'Intellectual Property',
-      content: 'All content on this site, including the Apex Brews brand, design, and copy, is the property of Apex Brews SRL. Unauthorized reproduction or use is strictly prohibited.'
+      title: 'Intellectual Property & Independent Motorsport Brand Disclaimer',
+      content: 'All original content on this site, including the APEX BREWS brand, 3D telemetry software, design, and copy, is the property of Apex Brews SRL. APEX BREWS SRL is an independent hospitality, roastery, and sim-racing brand and is NOT affiliated with, endorsed by, or associated in any way with Formula One Licensing B.V., the FIA, or any racing constructor or driver. Live venue broadcasts use commercial HoReCa TV licenses, simulator rigs run commercial-licensed simulation software, and hot bistro items use CE-certified catalytic ventless ovens under DSVSA Constanța compliance.'
     },
     {
       title: 'Limitation of Liability',
@@ -33,7 +33,7 @@ export default function TermsPage() {
     },
     {
       title: 'Governing Law',
-      content: 'These Terms are governed by the laws of Romania. Any disputes shall be resolved in the courts of Bucharest, Romania, in accordance with Romanian and EU consumer protection law.'
+      content: 'These Terms are governed by the laws of Romania. Any disputes shall be resolved in the competent courts of Constanța, Romania, in accordance with Romanian and EU consumer protection law.'
     },
     {
       title: 'Simulator Physical Liability & Health Disclaimers',
@@ -70,7 +70,7 @@ export default function TermsPage() {
           <h1 className="font-orbitron text-4xl md:text-5xl font-black italic text-white tracking-tighter mb-3">
             TERMS & <span className="text-racing-red">CONDITIONS</span>
           </h1>
-          <p className="text-white/30 text-sm font-orbitron tracking-widest">Last updated: May 2026 · Apex Brews SRL</p>
+          <p className="text-white/30 text-sm font-orbitron tracking-widest">Last updated: November 2026 · Apex Brews SRL (Constanța, Romania)</p>
         </motion.div>
 
         <div className="space-y-6">

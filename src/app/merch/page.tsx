@@ -3,8 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  ShoppingCart, Plus, Check, Heart, Ruler, Eye, 
-  X, MessageSquare, Star, AlertTriangle, CheckCircle, Activity 
+  ShoppingCart, Check, Heart, Ruler, Eye, 
+  X, MessageSquare, Star, AlertTriangle, Activity 
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useSound } from '@/context/SoundContext';
@@ -255,7 +255,7 @@ export default function MerchPage() {
               stats: d.metadata?.stats || { intensity: 'N/A', heat: 'N/A' },
               is_active: d.metadata?.is_active ?? true
             }));
-            setMerchItems(formatted.filter(p => p.is_active));
+            setMerchItems(formatted.filter((p: any) => p.is_active));
           }
         } catch (e) {
           console.error(e);

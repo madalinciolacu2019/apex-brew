@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Gauge, Clock, Thermometer, Flame, Zap, HelpCircle } from 'lucide-react';
+import { Gauge, Clock, Flame, Zap } from 'lucide-react';
 
 type TrackTelemetry = {
   id: string;

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, CheckCircle, Shield, Zap, ArrowRight, Star } from 'lucide-react';
+import { Crown, CheckCircle, Shield, ArrowRight, Star } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
 

@@ -26,6 +26,14 @@ export async function GET(req: NextRequest) {
     
     const mockSubscriptions = [
       {
+        id: 'sub-gp-calendar',
+        product_name: 'Grand Prix Calendar Pass (2026 World Tour)',
+        status: 'active',
+        current_period_end: oneMonthFromNow,
+        amount: 49.99,
+        interval: 'month'
+      },
+      {
         id: 'sub-drs-espresso',
         product_name: 'DRS Espresso Monthly Refuel',
         status: 'active',

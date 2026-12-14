@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Stage, Center } from '@react-three/drei';
 import { useSound } from '@/context/SoundContext';
@@ -62,6 +62,8 @@ interface Product3DViewerProps {
 export default function Product3DViewer({ category, color, name }: Product3DViewerProps) {
   const { playSound } = useSound();
   const [hasWebGL, setHasWebGL] = useState(true);
+  const [isVisible, setIsVisible] = useState(true);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -73,12 +75,41 @@ export default function Product3DViewer({ category, color, name }: Product3DView
     }
   }, []);
 
+  useEffect(() => {
+    if (!containerRef.current || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsVisible(entry.isIntersecting);
+      },
+      { threshold: 0.05 }
+    );
+
+    observer.observe(containerRef.current);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        setIsVisible(false);
+      } else if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        setIsVisible(rect.bottom > 0 && rect.top < window.innerHeight);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
   const handleInteraction = () => {
     playSound('click');
   };
 
   return (
-    <div className="w-full aspect-square relative glass rounded-2xl overflow-hidden border-white/5 flex items-center justify-center bg-black/40 group">
+    <div ref={containerRef} className="w-full aspect-square relative glass rounded-2xl overflow-hidden border-white/5 flex items-center justify-center bg-black/40 group">
       {/* HUD overlays */}
       <div className="absolute top-4 left-4 z-10">
         <span className="font-orbitron text-[8px] font-black uppercase tracking-widest text-racing-red bg-racing-red/10 border border-racing-red/20 px-2.5 py-1 rounded-full flex items-center gap-1.5 animate-pulse">
@@ -96,7 +127,7 @@ export default function Product3DViewer({ category, color, name }: Product3DView
 
       {hasWebGL ? (
         <div className="w-full h-full" onMouseDown={handleInteraction} onTouchStart={handleInteraction}>
-          <Canvas shadows camera={{ position: [0, 0, 4.5], fov: 45 }}>
+          <Canvas shadows frameloop={isVisible ? 'always' : 'demand'} camera={{ position: [0, 0, 4.5], fov: 45 }}>
             <ambientLight intensity={0.6} />
             <spotLight position={[10, 10, 10]} angle={0.15} penumbra={1} intensity={1.5} castShadow />
             <pointLight position={[-10, -10, -10]} intensity={0.5} />

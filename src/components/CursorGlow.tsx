@@ -71,7 +71,7 @@ export const CursorGlow = () => {
           width: isHovering ? 40 : 16,
           height: isHovering ? 40 : 16,
           borderColor: isHovering ? '#ffffff' : '#E10600',
-          backgroundColor: isHovering ? 'rgba(255,255,255,0.1)' : 'transparent',
+          backgroundColor: isHovering ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0)',
           scale: isHovering ? 1.5 : 1,
         }}
         transition={{ duration: 0.2, type: 'spring' }}

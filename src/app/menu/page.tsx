@@ -1,587 +1,825 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  ShoppingCart, Zap, Thermometer, CheckCircle, AlertTriangle, 
-  Star, MessageSquare, X, Cpu, Sparkles, Activity 
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import {
+  AlertTriangle,
+  Award,
+  CheckCircle2,
+  Clock,
+  Coffee,
+  Flame,
+  Heart,
+  Plus,
+  QrCode,
+  Search,
+  ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  Utensils,
+  X,
 } from 'lucide-react';
-import { useSound } from '@/context/SoundContext';
+import { useLocation } from '@/context/LocationContext';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
-import { useDatabase } from '@/context/DatabaseContext';
-import { products as baseProducts } from '@/lib/products';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-import type { Product } from '@/lib/products';
-import SizeGuideModal from '@/components/SizeGuideModal';
-import TelemetryHUDInspector from '@/components/TelemetryHUDInspector';
-import Card3D from '@/components/Card3D';
-import { QRCodeSVG } from 'qrcode.react';
-import Link from 'next/link';
+import { usePwa } from '@/context/PwaContext';
+import { resilientFetch } from '@/lib/networkClient';
+import ProductCustomizerModal, {
+  CustomizerMenuProduct,
+} from '@/components/ProductCustomizerModal';
 
-type DynamicProduct = Product & {
-  stock_count: number;
-  is_active: boolean;
+const STATION_BADGES: Record<string, string> = {
+  COFFEE_BAR: 'Barista Bar',
+  KITCHEN: 'Bistro Kitchen',
+  PASTRY_BAR: 'Pâtisserie',
 };
 
-// Reviews Modal Component
-interface ReviewsModalProps {
-  product: DynamicProduct;
-  isOpen: boolean;
-  onClose: () => void;
-}
+const SMART_TAG_FILTERS = [
+  { id: 'ALL', label: 'All Items' },
+  { id: 'RECOMMENDED', label: '★ Recommended' },
+  { id: 'BESTSELLER', label: 'Bestsellers' },
+  { id: 'NEW', label: 'New Arrivals' },
+  { id: 'SEASONAL', label: 'Seasonal Specials' },
+] as const;
 
-function ReviewsModal({ product, isOpen, onClose }: ReviewsModalProps) {
-  const { playSound } = useSound();
-  const [reviews, setReviews] = useState<any[]>([]);
+function MenuContent() {
+  const searchParams = useSearchParams();
+  const { locations, activeLocation, setActiveLocationId } = useLocation();
+  const { addItem, openCart, selectedTable, setSelectedTable } = useCart();
+  const { user } = useAuth();
+  const { networkEpoch } = usePwa();
+
+  const [categories, setCategories] = useState<Array<{ id: string; slug: string; name: string }>>([]);
+  const [products, setProducts] = useState<CustomizerMenuProduct[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>(() => {
+    return searchParams.get('category') || 'all';
+  });
+  const [smartBadgeFilter, setSmartBadgeFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
-  const [name, setName] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
+  // Favorites & Personalized Offers
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  const [offers, setOffers] = useState<any[]>([]);
+  const [favNotice, setFavNotice] = useState<string | null>(null);
+
+  // QR Table Ordering resolution
+  const [qrTableInfo, setQrTableInfo] = useState<{ id: string; code: string; name: string; zone: string } | null>(null);
+
+  // Dedicated Coffee & Food Customizer Modal
+  const [activeProduct, setActiveProduct] = useState<CustomizerMenuProduct | null>(null);
+
+  // Sync ?category= URL parameter when navigating from Home / Footer links
   useEffect(() => {
-    if (!isOpen) return;
-    const fetchReviews = async () => {
+    const catParam = searchParams.get('category');
+    if (catParam) {
+      setSelectedCategory(catParam);
+    }
+  }, [searchParams]);
+
+  // Auto-open highlight=?slug if navigated from Featured item "Customize" button
+  useEffect(() => {
+    const highlightSlug = searchParams.get('highlight');
+    if (!highlightSlug || products.length === 0) return;
+    const target = products.find((p) => p.slug === highlightSlug && p.isAvailable);
+    if (target) {
+      setActiveProduct(target);
+    }
+  }, [searchParams, products]);
+
+  // Resolve ?location= slug/id if scanned via QR
+  useEffect(() => {
+    const locParam = searchParams.get('location');
+    if (!locParam || locations.length === 0) return;
+    const match = locations.find(
+      (l) => l.id === locParam || l.slug.toLowerCase() === locParam.toLowerCase()
+    );
+    if (match && match.id !== activeLocation?.id) {
+      setActiveLocationId(match.id);
+    }
+  }, [searchParams, locations, activeLocation?.id, setActiveLocationId]);
+
+  // Resolve ?table=CODE or ?tableId=ID for QR-based table ordering
+  useEffect(() => {
+    const tableParam = searchParams.get('table') || searchParams.get('tableId') || selectedTable;
+    if (!tableParam || !activeLocation?.id) {
+      if (!tableParam) setQrTableInfo(null);
+      return;
+    }
+
+    let cancelled = false;
+    const resolveTable = async () => {
       try {
-        const res = await fetch(`/api/reviews?productId=${product.id}`);
+        const res = await fetch(`/api/v1/reservations?locationId=${activeLocation.id}`);
+        if (!res.ok) return;
         const data = await res.json();
-        if (data.reviews) {
-          setReviews(data.reviews);
+        const tables: any[] = data.tables || [];
+        const matched = tables.find(
+          (t) =>
+            t.id === tableParam ||
+            t.code.toLowerCase() === tableParam.trim().toLowerCase()
+        );
+        if (!cancelled && matched) {
+          setQrTableInfo({
+            id: matched.id,
+            code: matched.code,
+            name: matched.name,
+            zone: matched.zone,
+          });
+          setSelectedTable(matched.code);
         }
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoading(false);
+      } catch {
+        // ignore
       }
     };
-    fetchReviews();
-  }, [isOpen, product.id]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name || !comment) return;
-    setIsSubmitting(true);
-    playSound('scanner');
-
-    try {
-      const res = await fetch('/api/reviews', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productId: product.id,
-          rating,
-          comment,
-          userName: name
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setReviews(prev => [data.review, ...prev]);
-        setComment('');
-        setName('');
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-      <div className="glass w-full max-w-lg rounded-2xl border-white/10 overflow-hidden relative flex flex-col max-h-[90vh]">
-        <div className="absolute top-0 left-0 w-full h-[3px] bg-racing-red" />
-        
-        {/* Header */}
-        <div className="p-6 border-b border-white/5 flex justify-between items-center shrink-0">
-          <div className="flex items-center gap-2">
-            <MessageSquare size={16} className="text-racing-red" />
-            <h3 className="font-orbitron font-black text-sm tracking-wider text-white uppercase">{product.name} Reviews</h3>
-          </div>
-          <button 
-            onClick={() => { playSound('click'); onClose(); }} 
-            className="text-white/40 hover:text-white transition-colors"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Scrollable list */}
-        <div className="p-6 overflow-y-auto space-y-6 flex-1">
-          {/* Reviews list */}
-          <div className="space-y-4">
-            <span className="font-orbitron text-[9px] font-black text-white/40 uppercase tracking-widest block">TELEMETRY DEBRIEFS</span>
-            
-            {loading ? (
-              <div className="text-center py-6 font-orbitron text-xs text-white/20 animate-pulse">Syncing debrief logs...</div>
-            ) : reviews.length === 0 ? (
-              <div className="text-center py-6 border border-dashed border-white/5 rounded-xl text-white/30 text-[10px] font-orbitron uppercase">No driver debriefs logged yet</div>
-            ) : (
-              <div className="space-y-3">
-                {reviews.map((r, idx) => (
-                  <div key={idx} className="border border-white/5 bg-white/2 p-3.5 rounded-xl space-y-1">
-                    <div className="flex justify-between items-center">
-                      <span className="font-orbitron font-bold text-xs text-white uppercase">{r.user_name}</span>
-                      <div className="flex text-yellow-400">
-                        {Array.from({ length: r.rating }).map((_, i) => (
-                          <Star key={i} size={10} fill="currentColor" />
-                        ))}
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-white/50 font-orbitron leading-relaxed uppercase">{r.comment}</p>
-                    <span className="text-[8px] text-white/20 font-mono block text-right">{new Date(r.created_at).toLocaleDateString()}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Review form */}
-          <form onSubmit={handleSubmit} className="border-t border-white/5 pt-6 space-y-4">
-            <span className="font-orbitron text-[9px] font-black text-white/40 uppercase tracking-widest block">LOG YOUR DEBRIEF</span>
-            
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-[8px] text-white/40 font-orbitron uppercase block mb-1">Driver Name</label>
-                <input 
-                  type="text" 
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. L. Hamilton"
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 font-orbitron text-xs text-white focus:outline-none focus:border-racing-red"
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[8px] text-white/40 font-orbitron uppercase block mb-1">Star Rating</label>
-                <div className="flex gap-1.5 h-9 items-center">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => { playSound('click'); setRating(star); }}
-                      className="text-yellow-400 hover:scale-125 transition-transform"
-                    >
-                      <Star size={16} fill={rating >= star ? 'currentColor' : 'none'} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-[8px] text-white/40 font-orbitron uppercase block mb-1">Telemetry Comments</label>
-              <textarea 
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                rows={2}
-                placeholder="Share your driving telemetry feedback..."
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 font-orbitron text-xs text-white focus:outline-none focus:border-racing-red"
-                required
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-3 bg-racing-red text-white rounded-xl font-orbitron text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-50"
-            >
-              {isSubmitting ? 'Logging Debrief...' : 'Submit Debrief'}
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const ProductCard = ({ product, onAdd, onInspect, isVip }: { product: DynamicProduct; onAdd: () => void; onInspect: () => void; isVip: boolean }) => {
-  const { playSound } = useSound();
-  const [isHovered, setIsHovered] = useState(false);
-  const [justAdded, setJustAdded] = useState(false);
-  const [isReviewsOpen, setIsReviewsOpen] = useState(false);
-
-  const isOutOfStock = product.stock_count <= 0;
-  const isLowStock = product.stock_count > 0 && product.stock_count < 5;
-
-  const isLocked = product.is_vip_only && !isVip;
-
-  const handleAdd = () => {
-    if (isOutOfStock || isLocked) return;
-    onAdd();
-    setJustAdded(true);
-    setTimeout(() => setJustAdded(false), 1500);
-  };
-
-  return (
-    <Card3D className="h-full">
-      <motion.div
-        onMouseEnter={() => { if (!isOutOfStock) { setIsHovered(true); playSound('click'); } }}
-        onMouseLeave={() => setIsHovered(false)}
-        className={`relative group glass p-4 md:p-6 rounded-2xl border-white/5 transition-all duration-500 overflow-hidden h-full flex flex-col ${
-          isOutOfStock 
-            ? 'opacity-40 border-red-500/10' 
-            : isLocked 
-              ? 'opacity-80 border-yellow-500/20'
-              : 'hover:border-racing-red/50'
-        }`}
-      >
-        {/* Background Glow */}
-        {!isOutOfStock && (
-          <div className={`absolute -top-24 -right-24 w-48 h-48 blur-[100px] transition-all duration-500 opacity-20 ${
-            product.color === 'red' ? 'bg-racing-red' : product.color === 'yellow' ? 'bg-pit-yellow' : 'bg-blue-500'
-          } group-hover:opacity-40 pointer-events-none`} />
-        )}
-
-        {/* Flashing Low Stock Indicator */}
-        {isLowStock && (
-          <div className="absolute top-4 left-4 z-20">
-            <span className="font-orbitron font-black text-[8px] bg-yellow-500/25 border border-yellow-500/50 text-yellow-400 px-2 py-0.5 rounded animate-pulse">
-              LOW FUEL WARNING ({product.stock_count} Left)
-            </span>
-          </div>
-        )}
-
-        <div className="relative z-10 flex flex-col h-full justify-between">
-          <div>
-            <div className="flex justify-between items-start mb-4 md:mb-6">
-              <div>
-                <span className="text-[10px] font-orbitron font-bold tracking-[0.2em] text-white/40 uppercase block mb-1">{product.category}</span>
-                
-                {/* Star reviews rating bar trigger */}
-                <button 
-                  onClick={(e) => { e.stopPropagation(); playSound('click'); setIsReviewsOpen(true); }}
-                  className="flex items-center gap-1 group/stars"
-                >
-                  <div className="flex text-yellow-400">
-                    <Star size={10} fill="currentColor" />
-                    <Star size={10} fill="currentColor" />
-                    <Star size={10} fill="currentColor" />
-                    <Star size={10} fill="currentColor" />
-                    <Star size={10} fill="currentColor" className="opacity-40" />
-                  </div>
-                  <span className="text-[8px] font-orbitron font-black text-white/40 group-hover/stars:text-yellow-400 transition-colors uppercase">Debriefs</span>
-                </button>
-              </div>
-              <div className="font-orbitron text-racing-red font-black text-lg md:text-xl">€{product.price.toFixed(2)}</div>
-            </div>
-
-            {/* Product Image */}
-            <div className="aspect-square w-full mb-4 md:mb-6 relative flex items-center justify-center overflow-hidden rounded-xl bg-white/5 border border-white/5">
-              <img 
-                src={product.image} 
-                alt={product.name}
-                className={`w-full h-full object-cover transition-all duration-700 ${
-                  isOutOfStock 
-                    ? 'grayscale opacity-30' 
-                    : 'opacity-60 group-hover:opacity-100 group-hover:scale-110'
-                }`}
-              />
-              
-              {isOutOfStock && !isLocked && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-[2px] p-4 text-center">
-                  <AlertTriangle size={24} className="text-racing-red mb-2 animate-bounce" />
-                  <span className="font-orbitron text-xs font-black tracking-widest text-racing-red uppercase">SOLD OUT</span>
-                  <span className="text-[8px] font-orbitron text-white/40 uppercase tracking-widest mt-1">Pitbox Depleted</span>
-                </div>
-              )}
-              
-              {isLocked && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center border-2 border-yellow-500/50 rounded-xl">
-                  <Star size={32} className="text-yellow-400 mb-2 animate-pulse" />
-                  <span className="font-orbitron text-xs font-black tracking-widest text-yellow-400 uppercase">VIP EXCLUSIVE</span>
-                  <Link href="/vip" className="mt-4 px-4 py-2 bg-yellow-500 text-black text-[10px] font-orbitron font-black uppercase rounded hover:bg-yellow-400 transition-colors">
-                    Upgrade to Unlock
-                  </Link>
-                </div>
-              )}
-              
-
-            </div>
-
-            <h3 className="font-orbitron text-lg md:text-xl font-bold mb-2 group-hover:text-racing-red transition-colors">{product.name}</h3>
-            <p className="text-white/50 text-[10px] md:text-xs mb-4 md:mb-8 line-clamp-2 leading-relaxed">{product.description}</p>
-          </div>
-
-          <button 
-            disabled={isOutOfStock || isLocked}
-            className={`w-full flex items-center justify-between px-4 py-3 md:px-6 rounded-xl transition-all group/btn ${
-              isOutOfStock
-                ? 'bg-white/5 border border-white/5 text-white/20 cursor-not-allowed'
-                : isLocked
-                  ? 'bg-yellow-500/10 border border-yellow-500/20 text-yellow-500/50 cursor-not-allowed'
-                  : justAdded
-                    ? 'bg-green-500/20 border border-green-500/30 text-green-400'
-                    : 'glass hover:bg-racing-red border-white/5'
-            }`}
-            onClick={handleAdd}
-          >
-            <span className="font-orbitron text-[10px] font-black uppercase tracking-widest">
-              {isOutOfStock ? 'SOLD OUT' : isLocked ? 'LOCKED' : justAdded ? 'Added to Pitbox!' : 'Add to Order'}
-            </span>
-            {isOutOfStock ? (
-              <AlertTriangle size={14} className="text-white/20" />
-            ) : justAdded ? (
-              <CheckCircle size={16} className="text-green-400" />
-            ) : (
-              <ShoppingCart size={16} className="group-hover/btn:translate-x-1 transition-transform" />
-            )}
-          </button>
-        </div>
-
-        {/* Embedded Reviews Modal */}
-        <ReviewsModal 
-          product={product} 
-          isOpen={isReviewsOpen} 
-          onClose={() => setIsReviewsOpen(false)} 
-        />
-      </motion.div>
-    </Card3D>
-  );
-};
-
-const MenuPage = () => {
-  const [filter, setFilter] = useState('All');
-  const [products, setProducts] = useState<DynamicProduct[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [activeInspectorProduct, setActiveInspectorProduct] = useState<DynamicProduct | null>(null);
-  const [dateSelectionProduct, setDateSelectionProduct] = useState<DynamicProduct | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>('');
-  const { addItem, totalItems, openCart } = useCart();
-  const { user } = useAuth();
-  const { playSound } = useSound();
-  const categories = ['All', 'Espresso', 'Milk Based', 'Iced', 'Pastries', 'Merchandise'];
-
-  const isVip = user?.user_metadata?.is_vip === true;
-
-  const { products: dbProducts } = useDatabase();
+    resolveTable();
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, activeLocation?.id, selectedTable, setSelectedTable]);
 
   useEffect(() => {
-    // Map DatabaseContext products to DynamicProduct format needed by the Menu UI
-    const mappedProducts: DynamicProduct[] = dbProducts.map(p => {
-      const baseProduct = baseProducts.find(b => b.id.toString() === p.id) || {} as any;
-      return {
-        ...baseProduct,
-        ...p,
-        id: p.id,
-        category: baseProduct.category || p.type,
-        stock_count: 50, // Infinite stock for now
-        is_active: !p.locked,
-        color: baseProduct.color || 'red',
-        is_vip_only: baseProduct.is_vip_only || false,
-        requires_date: baseProduct.requires_date || false,
-        fixed_date: baseProduct.fixed_date || undefined
-      };
-    }) as unknown as DynamicProduct[];
+    let cancelled = false;
+    const loadMenu = async () => {
+      setLoading(true);
+      setNetworkError(null);
+      try {
+        const q = new URLSearchParams({ includeUnavailable: 'true' });
+        if (activeLocation?.id) q.set('locationId', activeLocation.id);
 
-    setProducts(mappedProducts.filter(p => p.is_active));
-    setLoading(false);
-  }, [dbProducts]);
+        const discParams = new URLSearchParams();
+        if (activeLocation?.id) discParams.set('locationId', activeLocation.id);
 
+        const [menuRes, discRes] = await Promise.all([
+          resilientFetch(`/api/v1/menu?${q.toString()}`, { cache: 'no-store' }),
+          resilientFetch(`/api/v1/discounts?${discParams.toString()}`, { cache: 'no-store' }),
+        ]);
 
+        if (!menuRes.ok) {
+          throw new Error('Menu service temporarily unavailable');
+        }
 
-  const handleAddToOrder = (product: DynamicProduct) => {
-    if (product.requires_date) {
-      setDateSelectionProduct(product);
-      setSelectedDate('');
-    } else if (product.fixed_date) {
-      addItem(product, undefined, false, product.fixed_date);
-      playSound('gear-shift');
-    } else {
-      addItem(product);
-      playSound('gear-shift');
+        const [menuData, discData] = await Promise.all([
+          menuRes.json(),
+          discRes.ok ? discRes.json() : Promise.resolve({ discounts: [] }),
+        ]);
+        if (!cancelled) {
+          setCategories(menuData.categories || []);
+          setProducts(menuData.products || []);
+          setOffers(discData.discounts || []);
+        }
+      } catch {
+        if (!cancelled) {
+          setNetworkError(
+            'Unable to reach Coffee x F1 over your current connection. Check mobile data or Wi-Fi and tap Retry — we will also auto-sync once signal returns.'
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    loadMenu();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLocation?.id, networkEpoch, reloadNonce]);
+
+  const loadFavorites = useCallback(async () => {
+    if (!user) {
+      setFavoriteIds(new Set());
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/favorites', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setFavoriteIds(new Set(data.favoriteIds || []));
+      }
+    } catch {
+      // ignore
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadFavorites();
+  }, [loadFavorites]);
+
+  const handleToggleFavorite = async (product: CustomizerMenuProduct) => {
+    if (!user) {
+      setFavNotice('Sign in to your Paddock Pass account to save favorite products.');
+      setTimeout(() => setFavNotice(null), 4000);
+      return;
+    }
+
+    const wasFav = favoriteIds.has(product.id);
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (wasFav) next.delete(product.id);
+      else next.add(product.id);
+      return next;
+    });
+
+    try {
+      const res = await fetch('/api/v1/favorites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId: product.id }),
+      });
+      if (!res.ok) {
+        await loadFavorites();
+      }
+    } catch {
+      await loadFavorites();
     }
   };
 
-  const confirmDateSelection = () => {
-    if (dateSelectionProduct && selectedDate) {
-      addItem(dateSelectionProduct, undefined, false, selectedDate);
-      playSound('gear-shift');
-      setDateSelectionProduct(null);
-    }
+  const recommendedSpotlight = useMemo(
+    () => products.filter((p) => p.isAvailable && (p.isRecommended || p.isBestseller)).slice(0, 4),
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (selectedCategory === 'favorites' && !favoriteIds.has(p.id)) {
+        return false;
+      }
+      const catOk =
+        selectedCategory === 'all' ||
+        selectedCategory === 'favorites' ||
+        p.categorySlug === selectedCategory;
+      if (!catOk) return false;
+
+      if (smartBadgeFilter === 'RECOMMENDED' && !p.isRecommended) return false;
+      if (smartBadgeFilter === 'BESTSELLER' && !p.isBestseller) return false;
+      if (smartBadgeFilter === 'NEW' && !p.isNew) return false;
+      if (smartBadgeFilter === 'SEASONAL' && !(p.isSeasonal || p.isSpecial)) return false;
+
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.shortDescription.toLowerCase().includes(q) ||
+        p.ingredients.toLowerCase().includes(q) ||
+        p.allergens.toLowerCase().includes(q)
+      );
+    });
+  }, [products, selectedCategory, smartBadgeFilter, searchQuery, favoriteIds]);
+
+  const handleConfirmCustomizedAdd = ({
+    product,
+    quantity,
+    unitPriceRon,
+    selectedOptionIds,
+    removedIngredients,
+    customizationSummary,
+    notes,
+  }: {
+    product: CustomizerMenuProduct;
+    quantity: number;
+    unitPriceRon: number;
+    selectedOptionIds: string[];
+    removedIngredients: string[];
+    customizationSummary: string;
+    notes: string;
+  }) => {
+    addItem(
+      {
+        id: product.id,
+        name: product.name,
+        category: product.categoryName,
+        price: unitPriceRon,
+        image: product.imageUrl,
+        description: product.shortDescription,
+      },
+      undefined,
+      false,
+      undefined,
+      undefined,
+      {
+        quantity,
+        selectedOptionIds,
+        removedIngredients,
+        customizationSummary: customizationSummary || undefined,
+        notes: notes || undefined,
+      }
+    );
+
+    setActiveProduct(null);
+    openCart();
   };
 
+  const handleQuickAddStandard = (product: CustomizerMenuProduct) => {
+    if (!product.isAvailable) return;
+    addItem({
+      id: product.id,
+      name: product.name,
+      category: product.categoryName,
+      price: product.priceRon,
+      image: product.imageUrl,
+      description: product.shortDescription,
+    });
+    openCart();
+  };
 
+  const checkoutHref = qrTableInfo
+    ? `/order-ahead?mode=DINE_IN&tableId=${encodeURIComponent(qrTableInfo.id)}&table=${encodeURIComponent(qrTableInfo.code)}`
+    : '/order-ahead';
 
   return (
-    <main className="pt-24 md:pt-32 pb-20 px-4 md:px-6 min-h-screen">
-      <div className="max-w-7xl mx-auto">
-        
-        <header className="mb-16 text-center">
-          <div className="flex items-center justify-center gap-3 mb-4">
-            <span className="w-12 h-[1px] bg-racing-red"></span>
-            <span className="font-orbitron text-racing-red font-bold tracking-[0.3em] text-xs uppercase">The Fueling Station</span>
-            <span className="w-12 h-[1px] bg-racing-red"></span>
+    <main className="min-h-screen bg-[#07070b] text-white pt-28 pb-24 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-8">
+        {/* Weak / Offline Network Retry Notice */}
+        {networkError && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-red-950/70 border border-red-500/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-100"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={16} className="text-red-400 shrink-0 mt-0.5" />
+              <span>{networkError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer"
+            >
+              Retry Now
+            </button>
           </div>
-          <h1 className="font-orbitron text-4xl md:text-7xl font-black mb-6">PADDOCK MENU</h1>
-          <p className="text-white/40 max-w-2xl mx-auto italic font-light">Optimize your internal performance with our high-pressure extraction systems.</p>
+        )}
+
+        {/* QR Table Ordering Active Banner */}
+        {qrTableInfo && (
+          <section
+            role="status"
+            className="rounded-3xl crimson-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_0_25px_rgba(225,6,0,0.2)]"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="p-2.5 rounded-2xl bg-racing-red text-white shrink-0">
+                <QrCode size={22} />
+              </div>
+              <div>
+                <div className="font-mono text-[11px] uppercase tracking-widest text-amber-200 font-bold">
+                  QR Table Service Active • {activeLocation?.shortName}
+                </div>
+                <h2 className="font-orbitron text-base sm:text-lg font-black uppercase text-white">
+                  Ordering directly to Table {qrTableInfo.code} — {qrTableInfo.name}
+                </h2>
+                <p className="text-xs text-white/70 mt-0.5">
+                  Customize your specialty coffee or bistro dishes below — our barista and kitchen passes will serve straight to your table.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href={checkoutHref}
+                className="px-4 py-2.5 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+              >
+                <Utensils size={13} />
+                Table Checkout
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setQrTableInfo(null);
+                  setSelectedTable(null);
+                }}
+                aria-label="Exit QR table mode"
+                className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/60 hover:text-white cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Luxury Header */}
+        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-white/10 pb-8">
+          <div>
+            <span className="font-mono text-xs uppercase tracking-widest text-amber-300/90">
+              {activeLocation?.shortName || 'CONSTANȚA FLAGSHIP'} • SMART DIGITAL MENU • RON
+            </span>
+            <h1 className="font-orbitron text-3xl sm:text-5xl font-black uppercase tracking-tight mt-2">
+              Specialty Roastery &amp; Bistro Menu
+            </h1>
+            <p className="text-sm text-white/65 max-w-2xl mt-2">
+              Explore our Coffee Menu, Food Menu, Desserts Menu, and Seasonal Specials — complete with live Coffee &amp; Culinary Customizers, allergens, and nutritional profiles.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 self-start">
+            <Link
+              href={checkoutHref}
+              className="px-6 py-3.5 rounded-xl bg-racing-red hover:bg-red-700 text-white font-orbitron text-xs font-black uppercase tracking-widest inline-flex items-center gap-2 shadow-[0_0_24px_rgba(225,6,0,0.35)]"
+            >
+              <ShoppingBag size={15} />
+              <span>{qrTableInfo ? `Order to Table ${qrTableInfo.code}` : 'Online Ordering Checkout'}</span>
+            </Link>
+          </div>
         </header>
 
-        {/* Date Selection Modal */}
-        <AnimatePresence>
-          {dateSelectionProduct && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
-            >
-              <motion.div
-                initial={{ scale: 0.95, y: 20 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.95, y: 20 }}
-                className="bg-black border border-yellow-500/50 rounded-2xl p-6 w-full max-w-md shadow-[0_0_50px_rgba(255,215,0,0.2)]"
+        {/* Personalized & Active Offers Strip */}
+        {offers.length > 0 && (
+          <section aria-label="Personalized and active offers" className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {offers.slice(0, 3).map((offer) => (
+              <div
+                key={offer.id}
+                className="luxury-card rounded-2xl p-4 flex items-center justify-between gap-3"
               >
-                <div className="flex justify-between items-start mb-6">
-                  <div>
-                    <h2 className="font-orbitron font-black text-xl text-white uppercase tracking-wider">Select Event Date</h2>
-                    <p className="text-white/50 text-xs font-mono mt-1">{dateSelectionProduct.name}</p>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-amber-300">
+                    {offer.isPersonalized ? <Sparkles size={11} /> : <Tag size={11} />}
+                    <span>
+                      {offer.targetTier ? `${offer.targetTier} TIER PERK` : 'COUPON CODE'} • MIN {offer.minOrderRon} RON
+                    </span>
                   </div>
-                  <button onClick={() => setDateSelectionProduct(null)} className="text-white/40 hover:text-white transition-colors">
-                    <X size={20} />
-                  </button>
+                  <div className="font-orbitron text-xs font-bold uppercase text-white truncate mt-0.5">
+                    {offer.title}
+                  </div>
+                  <p className="text-[11px] text-white/55 truncate">{offer.description}</p>
                 </div>
-                
-                <div className="mb-6">
-                  <label className="text-[10px] text-white/40 font-orbitron uppercase block mb-2">Target Date</label>
-                  <input 
-                    type="date"
-                    value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
-                    min={new Date().toISOString().split('T')[0]}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 font-orbitron text-sm text-white focus:outline-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-400 color-scheme-dark"
-                    style={{ colorScheme: 'dark' }}
-                  />
-                  <p className="text-white/30 text-[9px] mt-2 font-mono">Date selections are subject to availability. Our concierge will confirm your slot within 24 hours.</p>
-                </div>
+                <Link
+                  href={`${checkoutHref}${checkoutHref.includes('?') ? '&' : '?'}promo=${encodeURIComponent(offer.code)}`}
+                  className="px-3 py-2 rounded-xl bg-racing-red/15 hover:bg-racing-red border border-racing-red/40 text-white font-mono text-xs font-bold uppercase shrink-0 transition-colors"
+                >
+                  {offer.code}
+                </Link>
+              </div>
+            ))}
+          </section>
+        )}
 
-                <div className="flex gap-3">
-                  <button 
-                    onClick={() => setDateSelectionProduct(null)}
-                    className="flex-1 py-3 bg-white/5 text-white/50 rounded-xl font-orbitron text-[10px] font-bold uppercase tracking-widest hover:bg-white/10 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    onClick={confirmDateSelection}
-                    disabled={!selectedDate}
-                    className="flex-1 py-3 bg-gradient-to-r from-yellow-500 to-yellow-600 text-black rounded-xl font-orbitron text-[10px] font-black uppercase tracking-widest disabled:opacity-50 transition-all hover:scale-105 active:scale-95"
-                  >
-                    Confirm & Add
-                  </button>
+        {/* Chef & Head Barista Recommended Spotlight */}
+        {!loading && selectedCategory === 'all' && !searchQuery.trim() && smartBadgeFilter === 'ALL' && recommendedSpotlight.length > 0 && (
+          <section aria-label="Recommended signatures" className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-orbitron text-xs font-bold uppercase tracking-widest text-amber-200 flex items-center gap-1.5">
+                <Award size={14} className="text-racing-red" />
+                Head Barista &amp; Chef Recommendations
+              </span>
+              <button
+                type="button"
+                onClick={() => setSmartBadgeFilter('RECOMMENDED')}
+                className="text-[11px] font-mono text-white/60 hover:text-white cursor-pointer"
+              >
+                Filter All Recommended →
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {recommendedSpotlight.map((item) => (
+                <div
+                  key={`rec-${item.id}`}
+                  className="luxury-card rounded-2xl p-3.5 flex items-center gap-3.5"
+                >
+                  <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-black shrink-0">
+                    <Image
+                      src={item.imageUrl || '/menu_espresso_turbo.png'}
+                      alt={item.name}
+                      fill
+                      sizes="64px"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="font-mono text-[9px] uppercase text-amber-300">
+                      {item.categoryName}
+                    </span>
+                    <h3 className="font-orbitron text-xs font-bold uppercase text-white truncate">
+                      {item.name}
+                    </h3>
+                    <div className="flex items-center justify-between mt-1.5">
+                      <span className="font-orbitron text-xs font-black text-racing-red">
+                        {item.priceRon} RON
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveProduct(item)}
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-racing-red text-[10px] font-orbitron font-bold uppercase transition-colors cursor-pointer"
+                      >
+                        Customize
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              ))}
+            </div>
+          </section>
+        )}
 
-        {/* Filter Navigation */}
-        <div className="flex flex-wrap justify-center gap-2 md:gap-3 mb-8 md:mb-12">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setFilter(cat)}
-              className={`px-4 md:px-8 py-2 rounded-full border transition-all font-orbitron text-[9px] md:text-[10px] font-black uppercase tracking-widest ${
-                filter === cat 
-                ? 'bg-racing-red border-racing-red text-white shadow-[0_0_15px_rgba(225,6,0,0.5)]' 
-                : 'bg-white/10 border-white/20 text-white hover:bg-white/20 hover:border-white/40 hover:shadow-[0_0_10px_rgba(255,255,255,0.1)]'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
+        {favNotice && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between gap-4">
+            <span>{favNotice}</span>
+            <Link href="/auth?next=/menu" className="font-orbitron font-bold uppercase text-white underline">
+              Sign In →
+            </Link>
+          </div>
+        )}
+
+        {/* Search, Category Tabs & Smart Tag Filters */}
+        <search className="space-y-4">
+          <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between">
+            <div className="relative flex-1 max-w-md">
+              <label htmlFor="menu-search" className="sr-only">
+                Search menu products, ingredients, or allergens
+              </label>
+              <Search
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
+              />
+              <input
+                id="menu-search"
+                type="search"
+                autoCorrect="off"
+                spellCheck={false}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search coffee, focaccia, desserts, ingredients, allergens..."
+                className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-base text-white focus:outline-none focus:border-racing-red"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Menu categories">
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('all')}
+                className={`px-4 py-2.5 rounded-xl font-orbitron text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                  selectedCategory === 'all'
+                    ? 'bg-racing-red text-white'
+                    : 'bg-zinc-900 border border-white/10 text-white/70 hover:text-white'
+                }`}
+              >
+                All ({products.length})
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.slug)}
+                  className={`px-4 py-2.5 rounded-xl font-orbitron text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
+                    selectedCategory === cat.slug
+                      ? 'bg-racing-red text-white'
+                      : 'bg-zinc-900 border border-white/10 text-white/70 hover:text-white'
+                  }`}
+                >
+                  {cat.slug === 'specials' ? 'Seasonal Specials' : `${cat.name} Menu`}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('favorites')}
+                className={`px-4 py-2.5 rounded-xl font-orbitron text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  selectedCategory === 'favorites'
+                    ? 'bg-racing-red text-white'
+                    : 'bg-zinc-900 border border-white/10 text-white/70 hover:text-white'
+                }`}
+              >
+                <Heart size={13} className={favoriteIds.size > 0 ? 'fill-current text-racing-red' : ''} />
+                <span>Favorites ({favoriteIds.size})</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Smart Badge Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Smart product labels">
+            <span className="font-mono text-[11px] uppercase text-white/45 mr-1">Smart Filter:</span>
+            {SMART_TAG_FILTERS.map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={() => setSmartBadgeFilter(tag.id)}
+                className={`px-3 py-1.5 rounded-full font-mono text-[11px] uppercase cursor-pointer transition-all ${
+                  smartBadgeFilter === tag.id
+                    ? 'metallic-badge font-bold'
+                    : 'bg-zinc-900/80 border border-white/10 text-white/60 hover:text-white'
+                }`}
+              >
+                {tag.label}
+              </button>
+            ))}
+          </div>
+        </search>
 
         {/* Product Grid */}
         {loading ? (
-          <div className="text-center py-20 font-orbitron text-white/30 text-xs animate-pulse">
-            Syncing Menu Telemetry...
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <div key={n} className="h-96 rounded-3xl bg-zinc-900/60 border border-white/5 animate-pulse" />
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="rounded-3xl bg-zinc-900/70 border border-white/10 p-12 text-center space-y-3">
+            <Coffee className="mx-auto text-white/30" size={36} />
+            <h2 className="font-orbitron text-base font-bold uppercase">
+              {selectedCategory === 'favorites' ? 'No Saved Favorites Yet' : 'No Matching Menu Items'}
+            </h2>
+            <p className="text-xs text-white/55">
+              {selectedCategory === 'favorites'
+                ? 'Tap the heart icon on any espresso, drink, or bistro dish to save it to your Paddock Pass favorites.'
+                : 'Try clearing your search or smart tag filter.'}
+            </p>
           </div>
         ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-              {products
-                .filter(p => !p.is_vip_only)
-                .filter(p => filter === 'All' || p.category === filter)
-                .map((product) => (
-                  <ProductCard 
-                    key={product.id}
-                    product={product} 
-                    onAdd={() => handleAddToOrder(product)} 
-                    onInspect={() => {
-                      playSound('gear-shift');
-                      setActiveInspectorProduct(product);
-                    }}
-                    isVip={isVip}
-                  />
-                ))}
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredProducts.map((product) => {
+              const isFav = favoriteIds.has(product.id);
+              const isBeverage =
+                product.categorySlug === 'coffee' ||
+                product.categorySlug === 'drinks' ||
+                product.prepStationType === 'COFFEE_BAR';
 
-            {/* VIP Exclusive Section */}
-            {(filter === 'All' || filter === 'Merchandise') && (
-              <div className="mt-20">
-                <div className="flex items-center gap-4 mb-8">
-                  <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-yellow-500/50"></div>
-                  <h2 className="font-orbitron font-black text-2xl tracking-widest text-yellow-400 flex items-center gap-3">
-                    <Star size={24} className="text-yellow-400" />
-                    PADDOCK CLUB EXCLUSIVES
-                    <Star size={24} className="text-yellow-400" />
-                  </h2>
-                  <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-yellow-500/50"></div>
-                </div>
-                
-                <div className={`grid grid-cols-1 sm:grid-cols-2 gap-8 ${!isVip ? 'opacity-90' : ''}`}>
-                  {products
-                    .filter(p => p.is_vip_only)
-                    .map((product) => (
-                      <ProductCard 
-                        key={product.id}
-                        product={product} 
-                        onAdd={() => handleAddToOrder(product)} 
-                        onInspect={() => {
-                          playSound('gear-shift');
-                          setActiveInspectorProduct(product);
-                        }}
-                        isVip={isVip}
-                      />
-                    ))}
-                </div>
-              </div>
-            )}
-
-            {products.filter(p => filter === 'All' || p.category === filter).length === 0 && (
-              <div className="flex flex-col items-center justify-center py-24 text-center space-y-6">
-                <div className="p-8 bg-white/5 rounded-full border border-white/5">
-                  <AlertTriangle size={48} className="text-white/20" />
-                </div>
-                <div>
-                  <p className="font-orbitron text-sm font-black text-white/30 tracking-widest uppercase">No Items Found</p>
-                  <p className="text-[10px] text-white/20 tracking-widest uppercase mt-2">No products match the <span className="text-racing-red">{filter}</span> category</p>
-                </div>
-                <button
-                  onClick={() => { setFilter('All'); playSound('click'); }}
-                  className="btn-racing text-[10px] px-6 py-2"
+              return (
+                <article
+                  key={product.id}
+                  className={`luxury-card rounded-3xl overflow-hidden flex flex-col justify-between ${
+                    !product.isAvailable ? 'opacity-65' : ''
+                  }`}
                 >
-                  RESET FILTER
-                </button>
-              </div>
-            )}
-          </>
+                  <div>
+                    <div className="relative h-56 bg-black overflow-hidden">
+                      <Image
+                        src={product.imageUrl || '/menu_espresso_turbo.png'}
+                        alt={product.name}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 33vw"
+                        className="object-cover hover:scale-105 transition-transform duration-700"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
+
+                      {/* Smart Badges: Category, Bestseller, New, Seasonal */}
+                      <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 max-w-[72%]">
+                        <span className="px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md border border-white/10 font-mono text-[10px] uppercase text-white">
+                          {product.categoryName}
+                        </span>
+                        {product.isBestseller && (
+                          <span className="px-2.5 py-1 rounded-full metallic-badge font-orbitron text-[9px] font-bold uppercase">
+                            Bestseller
+                          </span>
+                        )}
+                        {product.isNew && (
+                          <span className="px-2.5 py-1 rounded-full bg-sky-950/90 border border-sky-400/40 font-orbitron text-[9px] font-bold uppercase text-sky-200">
+                            New
+                          </span>
+                        )}
+                        {(product.isSeasonal || product.isSpecial) && (
+                          <span className="px-2.5 py-1 rounded-full bg-red-950/90 border border-red-400/40 font-orbitron text-[9px] font-bold uppercase text-red-100">
+                            Seasonal
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Availability & Favorite Toggle */}
+                      <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                        {product.isAvailable ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]">
+                            <CheckCircle2 size={11} />
+                            Available
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-950/90 border border-red-500/40 text-red-300 font-mono text-[10px]">
+                            <AlertTriangle size={11} />
+                            Sold Out
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFavorite(product)}
+                          aria-label={isFav ? `Remove ${product.name} from favorites` : `Save ${product.name} to favorites`}
+                          aria-pressed={isFav}
+                          className={`p-2 rounded-full border backdrop-blur-md transition-colors cursor-pointer ${
+                            isFav
+                              ? 'bg-racing-red border-racing-red text-white'
+                              : 'bg-black/75 border-white/15 text-white/70 hover:text-white'
+                          }`}
+                        >
+                          <Heart size={13} className={isFav ? 'fill-current' : ''} />
+                        </button>
+                      </div>
+
+                      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
+                        {product.telemetryCode ? (
+                          <span className="px-2.5 py-1 rounded-md bg-black/80 border border-white/10 font-mono text-[10px] text-amber-200 font-bold">
+                            {product.telemetryCode}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        {product.prepStationType && (
+                          <span className="px-2 py-0.5 rounded-md bg-black/80 border border-white/10 font-mono text-[10px] text-white/75">
+                            {STATION_BADGES[product.prepStationType] || product.prepStationType}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-6 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <h2 className="font-orbitron text-base font-bold uppercase leading-snug text-white">
+                          {product.name}
+                        </h2>
+                        <div className="text-right shrink-0">
+                          <span className="font-orbitron text-lg font-black text-racing-red">
+                            {product.priceRon} RON
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-white/70 leading-relaxed">{product.description}</p>
+
+                      <div className="pt-2.5 space-y-1.5 text-[11px] text-white/55 border-t border-white/10">
+                        <p>
+                          <strong className="text-white/80">Ingredients:</strong> {product.ingredients}
+                        </p>
+                        <p>
+                          <strong className="text-amber-300/90">Allergens:</strong> {product.allergens}
+                        </p>
+
+                        {/* Nutritional Profile Bar */}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 font-mono text-[10px] text-white/50">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock size={11} /> ~{product.prepTimeMin}m
+                          </span>
+                          {product.calories !== null && (
+                            <span className="inline-flex items-center gap-1 text-white/70">
+                              <Flame size={10} className="text-racing-red" />
+                              {product.calories} kcal
+                            </span>
+                          )}
+                          {product.proteinG !== null && product.proteinG !== undefined && (
+                            <span>
+                              P:{product.proteinG}g • C:{product.carbsG ?? 0}g • F:{product.fatG ?? 0}g
+                            </span>
+                          )}
+                          {product.caffeineMg ? (
+                            <span className="text-amber-200/80">{product.caffeineMg}mg caf</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons: Customize vs Quick Add */}
+                  <div className="px-6 pb-6 pt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!product.isAvailable}
+                      onClick={() => setActiveProduct(product)}
+                      className="flex-1 min-h-[46px] py-2.5 px-4 rounded-xl bg-racing-red hover:bg-red-700 disabled:bg-zinc-800 disabled:text-white/40 text-white font-orbitron text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <SlidersHorizontal size={14} />
+                      <span>
+                        {!product.isAvailable
+                          ? 'Unavailable'
+                          : isBeverage
+                          ? 'Customize Drink'
+                          : 'Customize Dish'}
+                      </span>
+                    </button>
+
+                    {product.isAvailable && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAddStandard(product)}
+                        title="Quick Add Standard Recipe"
+                        aria-label={`Quick add standard ${product.name}`}
+                        className="min-h-[46px] px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-white/85 hover:text-white inline-flex items-center gap-1 text-xs font-orbitron uppercase cursor-pointer"
+                      >
+                        <Plus size={14} />
+                        <span>Quick</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         )}
-
-
       </div>
-      {activeInspectorProduct && (
-        <TelemetryHUDInspector
-          product={activeInspectorProduct}
-          onClose={() => setActiveInspectorProduct(null)}
-        />
-      )}
+
+      {/* Dedicated Coffee & Food Customizer Modal */}
+      <ProductCustomizerModal
+        product={activeProduct}
+        onClose={() => setActiveProduct(null)}
+        onConfirmAdd={handleConfirmCustomizedAdd}
+      />
     </main>
   );
-};
+}
 
-export default MenuPage;
+export default function MenuPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#07070b] flex items-center justify-center text-white font-orbitron text-xs uppercase tracking-widest">
+          Loading Smart Roastery &amp; Bistro Menu...
+        </main>
+      }
+    >
+      <MenuContent />
+    </Suspense>
+  );
+}

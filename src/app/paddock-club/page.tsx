@@ -12,6 +12,7 @@ import { useSound } from '@/context/SoundContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { QRCodeSVG } from 'qrcode.react';
+import { getRuntimeOrigin } from '@/lib/siteConfig';
 import Link from 'next/link';
 import { 
   ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, 
@@ -37,7 +38,7 @@ export default function PaddockClubPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [rewardNotified, setRewardNotified] = useState(false);
-  const [qrUrl, setQrUrl] = useState('http://192.168.1.8:5173/menu');
+  const [qrUrl, setQrUrl] = useState(() => `${getRuntimeOrigin()}/menu`);
 
   const [profile, setProfile] = useState<any>(null);
   const [bookings, setBookings] = useState<any[]>([]);
@@ -192,8 +193,7 @@ export default function PaddockClubPage() {
   }, [user, loading, router]);
 
   useEffect(() => {
-    // Hardcode to current active network IP
-    setQrUrl('http://192.168.68.60:5173/menu');
+    setQrUrl(`${getRuntimeOrigin()}/menu`);
   }, []);
 
   // Fetch orders when history/billing/rewards tab is opened
@@ -210,7 +210,7 @@ export default function PaddockClubPage() {
           .select('*, order_items(*)')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
-          .then(({ data }) => {
+          .then(({ data }: { data: any }) => {
             setOrders((data as Order[]) || []);
             setOrdersLoading(false);
           });

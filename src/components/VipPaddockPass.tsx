@@ -106,7 +106,7 @@ export default function VipPaddockPass({ user, isVip }: VipPaddockPassProps) {
             }} 
           />
           
-          <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-30 mix-blend-overlay" />
+          <div className="absolute inset-0 carbon-pattern opacity-35 mix-blend-overlay" />
           
           {/* Red stripe header */}
           <div className="h-16 bg-gradient-to-r from-racing-red via-red-600 to-racing-red w-full flex items-center justify-center relative shadow-lg">
@@ -128,8 +128,8 @@ export default function VipPaddockPass({ user, isVip }: VipPaddockPassProps) {
                 <QRCodeSVG value={user.id} size={140} bgColor="#ffffff" fgColor="#000000" level="H" />
                 
                 {/* F1 logo overlay in middle of QR */}
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-white flex items-center justify-center rounded border-2 border-black">
-                  <img src="/logo.png" alt="Apex" className="w-full h-full object-contain filter grayscale invert" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-[#06070c] flex items-center justify-center rounded border-2 border-black overflow-hidden">
+                  <img src="/icons/icon-192x192.png" alt="Coffee x F1" className="w-full h-full object-contain" />
                 </div>
 
                 {/* Animated Scanning Laser */}
@@ -196,10 +196,17 @@ export default function VipPaddockPass({ user, isVip }: VipPaddockPassProps) {
                 </p>
               </div>
 
-              {/* Fake Barcode */}
+              {/* Deterministic Telemetry Barcode */}
               <div className="w-full h-10 bg-white/80 flex items-center justify-between px-2 opacity-80 mix-blend-screen rounded-sm">
                 {Array.from({ length: 40 }).map((_, i) => (
-                  <div key={i} className="bg-black h-full" style={{ width: `${Math.random() * 4 + 1}px`, opacity: Math.random() > 0.3 ? 1 : 0 }} />
+                  <div
+                    key={i}
+                    className="bg-black h-full"
+                    style={{
+                      width: `${((i * 7 + 3) % 4) + 1}px`,
+                      opacity: i % 5 === 0 ? 0.25 : 1,
+                    }}
+                  />
                 ))}
               </div>
               <div className="text-center font-mono text-[8px] text-white/40 tracking-[0.3em]">{user.id.substring(0, 16)}</div>
@@ -210,7 +217,7 @@ export default function VipPaddockPass({ user, isVip }: VipPaddockPassProps) {
                 <span className="font-orbitron text-[7px] text-white/40 uppercase tracking-widest block">Authorized By</span>
                 <span className="font-script text-lg text-white/80 opacity-80" style={{ fontFamily: "'Brush Script MT', cursive" }}>Toto Wolff</span>
               </div>
-              <img src="/logo.png" alt="Apex" className="w-6 h-6 opacity-30 filter grayscale" />
+              <img src="/icons/icon-192x192.png" alt="Coffee x F1" className="w-6 h-6 rounded opacity-60" />
             </div>
           </div>
         </div>

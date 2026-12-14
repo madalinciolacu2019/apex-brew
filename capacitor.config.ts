@@ -1,13 +1,19 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+const publicSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+
 const config: CapacitorConfig = {
-  appId: 'com.apexbrews.app',
-  appName: 'Apex Brews',
+  appId: 'com.coffeexf1.app',
+  appName: 'Coffee x F1',
   webDir: 'public',
-  server: {
-    url: 'https://apexbrew.netlify.app',
-    cleartext: true
-  }
+  ...(publicSiteUrl
+    ? {
+        server: {
+          url: publicSiteUrl,
+          cleartext: publicSiteUrl.startsWith('http://'),
+        },
+      }
+    : {}),
 };
 
 export default config;

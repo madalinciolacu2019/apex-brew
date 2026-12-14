@@ -5,10 +5,14 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Flag, Play, RotateCcw, Cpu, Activity, Gauge, Zap, 
-  Thermometer, ShieldCheck, ChevronRight, AlertTriangle, ArrowLeft, RefreshCw, Layers
+  Flag, Play, Cpu, Activity, Gauge, 
+  Thermometer, ShieldCheck, ArrowLeft, RefreshCw, Layers,
+  Trophy, ShoppingCart, QrCode, Copy, Check
 } from 'lucide-react';
 import { useSound } from '@/context/SoundContext';
+import { useCart } from '@/context/CartContext';
+import { useDriverLoyalty } from '@/context/DriverLoyaltyContext';
+import { triggerHaptic } from '@/lib/haptics';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import Link from 'next/link';
 
@@ -28,6 +32,9 @@ const TRACKS = [
 
 export default function SimulatorPage() {
   const { playSound } = useSound();
+  const { addItem, openCart } = useCart();
+  const { addXp, openWalletModal } = useDriverLoyalty();
+
   const [selectedTrack, setSelectedTrack] = useState(TRACKS[0]);
   const [force, setForce] = useState(9.0);
   const [heat, setHeat] = useState(92.0);
@@ -38,6 +45,13 @@ export default function SimulatorPage() {
   const [chartData, setChartData] = useState<TelemetryPoint[]>([]);
   const [logs, setLogs] = useState<Array<{ time: string; text: string; type: 'info' | 'success' | 'warn' }>>([]);
   const [isMounted, setIsMounted] = useState(false);
+  const [completionResult, setCompletionResult] = useState<{
+    speed: number;
+    extraction: number;
+    discountCode: string;
+    xpEarned: number;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
   
   const simInterval = useRef<NodeJS.Timeout | null>(null);
 
@@ -55,10 +69,12 @@ export default function SimulatorPage() {
     if (isSimulating) return;
     
     playSound('engine-rev');
+    triggerHaptic('medium');
     setIsSimulating(true);
     setSimProgress(0);
     setChartData([]);
     setLogs([]);
+    setCompletionResult(null);
     
     addLog(`[UPLINK] connecting to Apex Telemetry hub...`, 'info');
     
@@ -88,15 +104,12 @@ export default function SimulatorPage() {
       const compoundModifier = compound === 'slicks' ? 1.05 : compound === 'inters' ? 0.95 : 0.85;
       const currentSpeed = Math.floor((trackBaseSpeed + speedJitter) * compoundModifier);
 
-      // Roast/Extraction yield math: optimum force is 9.0, optimum temp is 92-94
+      // Roast/Extraction yield math
       const forceDelta = Math.abs(force - 9.0);
       const tempDelta = Math.abs(heat - 93.0);
       const extractionQuality = Math.max(0, 100 - (forceDelta * 12) - (tempDelta * 4));
       
-      // Gradually build extraction yield over the lap
       const currentExtraction = parseFloat(((progressPercent / 100) * extractionQuality + Math.random() * 2).toFixed(1));
-      
-      // Simulated live temp fluctuates slightly based on speed cooling
       const liveTemp = parseFloat((heat + Math.sin(currentStep * 2) * (15 - force) * 0.15).toFixed(1));
 
       const newPoint: TelemetryPoint = {
@@ -112,6 +125,7 @@ export default function SimulatorPage() {
       // Sound feedback
       if (currentStep % 4 === 0) {
         playSound('gear-shift');
+        triggerHaptic('selection');
       }
 
       // Logging updates
@@ -133,10 +147,19 @@ export default function SimulatorPage() {
         clearInterval(simInterval.current!);
         setIsSimulating(false);
         playSound('success');
+        triggerHaptic('success');
         addLog(`[Telemetry] Lap simulated successfully! Final extraction efficiency: ${currentExtraction}%.`, 'success');
+
+        addXp(150, `Calibrated ${selectedTrack.name} Lap`);
+        setCompletionResult({
+          speed: currentSpeed,
+          extraction: Math.min(100, currentExtraction),
+          discountCode: 'TELEMETRY10',
+          xpEarned: 150
+        });
       }
 
-    }, 500);
+    }, 450);
   };
 
   const resetSimulation = () => {
@@ -145,8 +168,35 @@ export default function SimulatorPage() {
     setSimProgress(0);
     setChartData([]);
     setLogs([]);
+    setCompletionResult(null);
     playSound('click');
     addLog('Simulation deck reset. Ready to deploy new chassis profile.', 'info');
+  };
+
+  const handleCopyCode = () => {
+    if (completionResult?.discountCode) {
+      navigator.clipboard.writeText(completionResult.discountCode);
+      setCopied(true);
+      playSound('click');
+      triggerHaptic('light');
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleAddCalibratedRoast = () => {
+    playSound('pit-stop');
+    triggerHaptic('medium');
+    addItem({
+      id: Date.now(),
+      name: `${selectedTrack.name} Calibrated Roast`,
+      category: 'Telemetry Blend',
+      price: 18.00,
+      image: '/menu_espresso_turbo.png',
+      description: `Precision-roasted for ${selectedTrack.name} (${selectedTrack.type}) at ${heat}°C & ${force.toFixed(1)} BAR.`,
+      stats: { intensity: `${completionResult?.extraction || 95}%`, heat: `${heat}°C` },
+      color: 'red'
+    });
+    openCart();
   };
 
   return (
@@ -158,76 +208,153 @@ export default function SimulatorPage() {
         <div className="absolute top-0 right-0 w-2/3 h-full bg-racing-red/5 skew-x-[-15deg] pointer-events-none" />
         
         {/* Decorative Grid Lines */}
-        <div className="absolute inset-0 bg-grid-lines pointer-events-none opacity-[0.05]" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
 
         <div className="max-w-7xl mx-auto space-y-8 relative z-10">
           
-          {/* Header & Navigation Link */}
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-white/10 pb-6 gap-4">
+          {/* Header */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between border-b border-white/10 pb-6 gap-4">
             <div>
-              <Link href="/pit-stop" className="flex items-center text-racing-red hover:text-red-400 transition-colors group mb-3">
-                <ArrowLeft className="w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-                <span className="font-orbitron tracking-wider text-[10px] uppercase font-bold">Return to Pitlane</span>
+              <Link 
+                href="/pit-stop" 
+                className="inline-flex items-center gap-2 text-white/50 hover:text-white text-xs mb-3 transition-colors"
+              >
+                <ArrowLeft size={14} /> Back to Pit Lane
               </Link>
-              <h1 className="font-orbitron text-3xl md:text-5xl font-black italic uppercase tracking-tighter">
-                ROAST <span className="text-racing-red">SIMULATOR</span> LAB
-              </h1>
-              <p className="text-[10px] text-white/40 uppercase tracking-widest mt-1">Calibrate roast telemetry dynamics per F1 circuit</p>
-            </div>
-            
-            <div className="flex gap-4">
-              <div className="glass px-4 py-2 rounded-lg border border-white/10 text-center">
-                <span className="block text-[8px] text-white/40 uppercase tracking-widest mb-1">Live Telemetry Uplink</span>
-                <span className="font-orbitron text-xs font-bold text-green-400 flex items-center gap-1.5 justify-center">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" /> NOMINAL
-                </span>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-racing-red/10 border border-racing-red/30 text-racing-red text-[10px] font-orbitron font-bold uppercase tracking-widest mb-2 block w-fit">
+                <Cpu size={12} /> APEX CHASSIS &amp; THERMAL TELEMETRY
               </div>
+              <h1 className="text-3xl md:text-5xl font-orbitron font-black tracking-tight text-white uppercase italic">
+                RACE SIMULATOR <span className="text-racing-red">&amp;</span> BENCH
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] font-mono text-white/40 uppercase">ENGINE STATE:</span>
+              <span className="px-3 py-1 bg-green-500/10 border border-green-500/30 text-green-400 text-xs font-mono rounded-full flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-green-500 animate-ping" />
+                ONLINE
+              </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+          {/* SIMULATION SUCCESS REWARD BANNER */}
+          {completionResult && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-6 rounded-3xl bg-gradient-to-r from-racing-red/20 via-black/80 to-amber-500/20 border border-amber-500/40 shadow-[0_0_50px_rgba(245,158,11,0.2)] flex flex-col md:flex-row items-center justify-between gap-6"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 shrink-0">
+                  <Trophy size={28} />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-orbitron font-black text-lg text-white uppercase">
+                      Lap Telemetry Calibrated!
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-green-500/20 text-green-400 text-[10px] font-bold">
+                      +{completionResult.xpEarned} XP
+                    </span>
+                  </div>
+                  <p className="text-white/60 text-xs font-mono">
+                    Efficiency: <strong className="text-amber-400">{completionResult.extraction}%</strong> • Top Speed: <strong className="text-white">{completionResult.speed} km/h</strong> • Promo Code: <strong className="text-yellow-400">{completionResult.discountCode}</strong> (-10%)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                <button
+                  onClick={handleCopyCode}
+                  className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-mono flex items-center gap-1.5 transition-colors"
+                >
+                  {copied ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
+                  <span>{copied ? 'Copied' : 'Copy Code'}</span>
+                </button>
+                <button
+                  onClick={handleAddCalibratedRoast}
+                  className="px-5 py-2.5 rounded-xl bg-racing-red hover:bg-red-600 text-white font-orbitron text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all"
+                >
+                  <ShoppingCart size={14} />
+                  <span>Order Calibrated Roast</span>
+                </button>
+                <button
+                  onClick={() => openWalletModal({
+                    id: `SIM-${Math.floor(Math.random() * 8999 + 1000)}`,
+                    title: 'TELEMETRY CALIBRATION PASS',
+                    type: 'Simulator Superlicense',
+                    bay: selectedTrack.name,
+                    time: `${completionResult.extraction}% Yield`,
+                    circuit: selectedTrack.name,
+                    guest: 'APEX Test Driver'
+                  })}
+                  className="px-4 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-orbitron text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
+                >
+                  <QrCode size={14} />
+                  <span>Pass</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* Main Grid Deck */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
-            {/* Left Config Panel (Span 4) */}
-            <div className="lg:col-span-4 glass rounded-3xl border border-white/10 p-6 flex flex-col justify-between bg-black/60 relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-[3px] bg-racing-red" />
-              
+            {/* Left Control Column (Span 4) */}
+            <div className="lg:col-span-4 glass rounded-3xl border border-white/10 p-6 flex flex-col justify-between bg-black/60">
               <div className="space-y-6">
                 <div>
-                  <h3 className="font-orbitron text-xs font-bold text-white/50 uppercase tracking-widest mb-3 flex items-center gap-2">
-                    <Cpu size={14} className="text-racing-red" />
-                    Chassis & Track Config
+                  <h3 className="font-orbitron text-xs font-bold text-white/50 uppercase tracking-widest mb-1 flex items-center gap-2">
+                    <Flag size={14} className="text-racing-red" />
+                    Track Environment
                   </h3>
-                  
-                  {/* Track Selection Grid */}
-                  <label className="text-[9px] text-white/40 uppercase tracking-widest block mb-2 font-bold">Select F1 Circuit</label>
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {TRACKS.map(t => (
+                  <p className="text-[9px] text-white/30 uppercase tracking-widest leading-relaxed">
+                    Select target circuit for aerothermal load profiling.
+                  </p>
+                </div>
+
+                {/* Track Selector buttons */}
+                <div className="grid grid-cols-1 gap-2">
+                  {TRACKS.map(t => {
+                    const isSelected = selectedTrack.id === t.id;
+                    return (
                       <button
                         key={t.id}
                         disabled={isSimulating}
                         onClick={() => { setSelectedTrack(t); playSound('click'); }}
-                        className={`w-full p-3.5 rounded-xl border text-left transition-all ${selectedTrack.id === t.id ? 'bg-racing-red/10 border-racing-red text-white' : 'bg-white/2 border-white/5 hover:border-white/20 text-white/60'}`}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                          isSelected 
+                            ? 'border-racing-red bg-racing-red/10 shadow-[0_0_20px_rgba(225,6,0,0.15)]' 
+                            : 'border-white/5 bg-white/2 hover:border-white/20'
+                        } disabled:opacity-50`}
                       >
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="font-orbitron text-xs font-black uppercase tracking-wide">{t.name}</span>
-                          <span className="text-[8px] border border-white/20 px-1.5 py-0.5 rounded font-mono uppercase tracking-wider">{t.type}</span>
+                        <div className="flex justify-between items-start mb-1">
+                          <span className="font-orbitron text-xs font-bold text-white uppercase">{t.name}</span>
+                          <span className="text-[8px] bg-white/10 px-2 py-0.5 rounded text-white/60">{t.type}</span>
                         </div>
-                        <p className="text-[9px] text-white/30 font-light">{t.desc}</p>
+                        <p className="text-[9px] text-white/40 leading-tight">{t.desc}</p>
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
 
-                {/* Compound Tires Selector */}
-                <div>
-                  <label className="text-[9px] text-white/40 uppercase tracking-widest block mb-2 font-bold">Tire Compound Roast</label>
+                {/* Tire Compound Selector */}
+                <div className="space-y-2">
+                  <label className="text-[9px] text-white/40 uppercase tracking-widest font-bold">Tire Compound Blend</label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['slicks', 'inters', 'wets'] as const).map(c => (
                       <button
                         key={c}
                         disabled={isSimulating}
                         onClick={() => { setCompound(c); playSound('click'); }}
-                        className={`py-2 rounded-lg text-center font-orbitron text-[9px] font-bold uppercase tracking-wider border transition-all ${compound === c ? 'bg-white text-black border-white' : 'bg-white/2 border-white/5 text-white/50 hover:border-white/20'}`}
+                        className={`py-2 text-[9px] font-bold uppercase rounded-xl border transition-all ${
+                          compound === c 
+                            ? c === 'slicks' ? 'border-racing-red bg-racing-red/20 text-white'
+                              : c === 'inters' ? 'border-green-500 bg-green-500/20 text-green-400'
+                              : 'border-blue-500 bg-blue-500/20 text-blue-400'
+                            : 'border-white/5 bg-white/2 text-white/40'
+                        } disabled:opacity-50`}
                       >
                         {c}
                       </button>
@@ -235,16 +362,16 @@ export default function SimulatorPage() {
                   </div>
                 </div>
 
-                {/* Temperature Slider */}
-                <div className="space-y-2.5">
+                {/* Thermal Core Temperature Slider */}
+                <div className="space-y-2.5 pt-2">
                   <div className="flex justify-between items-end">
                     <label className="text-[9px] text-white/40 uppercase tracking-widest font-bold flex items-center gap-1.5">
-                      <Thermometer size={12} className="text-racing-red" /> Thermal Output
+                      <Thermometer size={12} className="text-racing-red" /> Thermal Core (Water Temp)
                     </label>
-                    <span className="font-mono text-xs font-bold text-racing-red">{heat.toFixed(1)} °C</span>
+                    <span className="font-mono text-xs font-bold text-racing-red">{heat.toFixed(1)}°C</span>
                   </div>
                   <input
-                    type="range" min="85.0" max="100.0" step="0.5"
+                    type="range" min="88.0" max="98.0" step="0.5"
                     disabled={isSimulating}
                     value={heat} onChange={(e) => { setHeat(parseFloat(e.target.value)); playSound('click'); }}
                     className="w-full accent-racing-red cursor-ew-resize disabled:opacity-50"
@@ -255,15 +382,15 @@ export default function SimulatorPage() {
                 <div className="space-y-2.5">
                   <div className="flex justify-between items-end">
                     <label className="text-[9px] text-white/40 uppercase tracking-widest font-bold flex items-center gap-1.5">
-                      <Gauge size={12} className="text-pit-yellow" /> Extraction Force
+                      <Gauge size={12} className="text-yellow-400" /> Extraction Force
                     </label>
-                    <span className="font-mono text-xs font-bold text-pit-yellow">{force.toFixed(1)} BAR</span>
+                    <span className="font-mono text-xs font-bold text-yellow-400">{force.toFixed(1)} BAR</span>
                   </div>
                   <input
                     type="range" min="8.0" max="12.0" step="0.1"
                     disabled={isSimulating}
                     value={force} onChange={(e) => { setForce(parseFloat(e.target.value)); playSound('click'); }}
-                    className="w-full accent-pit-yellow cursor-ew-resize disabled:opacity-50"
+                    className="w-full accent-yellow-400 cursor-ew-resize disabled:opacity-50"
                   />
                 </div>
               </div>
@@ -280,7 +407,7 @@ export default function SimulatorPage() {
                 </button>
                 <button
                   onClick={resetSimulation}
-                  className="px-4 border border-white/10 hover:border-white/20 bg-white/2 hover:bg-white/5 rounded-xl transition-all flex items-center justify-center"
+                  className="px-4 border border-white/10 hover:border-white/20 bg-white/2 hover:bg-white/5 rounded-xl transition-all flex items-center justify-center cursor-pointer"
                   title="Reset Simulation"
                 >
                   <RefreshCw size={14} className={isSimulating ? 'animate-spin' : ''} />
@@ -316,9 +443,9 @@ export default function SimulatorPage() {
                 )}
 
                 {/* Telemetry Line Chart */}
-                <div className="h-64 mt-4 relative w-full flex-1">
+                <div className="h-64 mt-4 relative w-full flex-1 min-w-0 min-h-[250px]">
                   {isMounted && (
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={200}>
                       <LineChart data={chartData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.03)" vertical={false} />
                         <XAxis dataKey="sector" stroke="rgba(255,255,255,0.2)" fontSize={8} fontFamily="monospace" />
@@ -357,7 +484,7 @@ export default function SimulatorPage() {
                 {logs.map((log, idx) => (
                   <div key={idx} className="border-l border-white/10 pl-2 py-0.5">
                     <span className="text-white/30 mr-2">[{log.time}]</span>
-                    <span className={log.type === 'success' ? 'text-green-400' : log.type === 'warn' ? 'text-pit-yellow font-bold' : 'text-white/60'}>
+                    <span className={log.type === 'success' ? 'text-green-400' : log.type === 'warn' ? 'text-yellow-400 font-bold' : 'text-white/60'}>
                       {log.text}
                     </span>
                   </div>

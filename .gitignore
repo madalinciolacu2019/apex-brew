@@ -33,6 +33,17 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+!.env.production.example
+
+# Local SQLite databases & mail outbox logs (never commit)
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+.local-mail-outbox.log
+*.log
+public/uploads/*
+!public/uploads/.gitkeep
 
 # vercel
 .vercel

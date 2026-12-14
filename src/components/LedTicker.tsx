@@ -6,7 +6,7 @@ import { Flag, Play, AlertCircle, Award } from 'lucide-react';
 const tickerItems = [
   { text: "🏁 APEX FUEL STATION IS ACTIVE - PRESSURE INJECTORS CONFIRMED AT 9.0 BAR", icon: Play, color: "text-racing-red" },
   { text: "⚡ LEADERBOARD UPDATED - DRIVER 'L. HAMILTON' LEADS THE STANDINGS WITH 42,900 ERS POINTS", icon: Award, color: "text-yellow-400" },
-  { text: "🚦 NEXT TRACK RACE STARTS IN 2H 14M 12S - PADDOCK CLUB ENTRANCES ARE OPEN", icon: Flag, color: "text-green-400" },
+  { text: "🚦 NEXT TRACK RACE STARTS IN 2H 14M 12S - APEX LOUNGE & SIM BAYS ARE OPEN", icon: Flag, color: "text-green-400" },
   { text: "⚠️ LOW STOCK WARNING: PIT CREW HOODIES SELLING OUT FAST - SECURE YOUR KIT NOW", icon: AlertCircle, color: "text-racing-red" },
 ];
 

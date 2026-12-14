@@ -1,32 +1,31 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Coffee, ShoppingBag, Layers, Flag, User as UserIcon, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import { Coffee, Layers, Flag, User as UserIcon, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useUI } from '@/context/UIContext';
 import GarageModal from './GarageModal';
 import { getActiveRace, getNextRace, f1Races, F1Race } from '@/lib/f1Calendar';
 
+function subscribeNoop() {
+  return () => {};
+}
 
 export const EcosystemHeader: React.FC = () => {
   const { user } = useAuth();
   const { raceMode, setRaceMode } = useUI();
   const [activePlatform] = useState<'store' | 'coffee'>('coffee');
   const [isGarageOpen, setIsGarageOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [activeRace, setActiveRace] = useState<F1Race | null>(null);
-  const [nextRace, setNextRace] = useState<F1Race | null>(null);
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false
+  );
+  const [activeRace, setActiveRace] = useState<F1Race | null>(() => getActiveRace(new Date()));
+  const [nextRace] = useState<F1Race | null>(() => getNextRace(new Date()));
 
   useEffect(() => {
-    setMounted(true);
-    const today = new Date();
-    const active = getActiveRace(today);
-    const next = getNextRace(today);
-    setActiveRace(active);
-    setNextRace(next);
-    
-    // Automatically set raceMode to true if we are on a race weekend
-    if (active) {
+    if (getActiveRace(new Date())) {
       setRaceMode(true);
     } else {
       setRaceMode(false);
@@ -46,25 +45,14 @@ export const EcosystemHeader: React.FC = () => {
     }
   }, [raceMode, mounted]);
 
-  const handleNavigateStore = () => {
-    // URL token handoff for shared auth session
-    const currentPort = typeof window !== 'undefined' ? window.location.port : '';
-    let url = currentPort === '5173' ? 'http://localhost:3000' : 'http://localhost:5173';
-    const mockSession = typeof window !== 'undefined' ? localStorage.getItem('mock_session') : null;
-    if (mockSession) {
-      url += `?apex_handoff=${encodeURIComponent(mockSession)}`;
-    }
-    window.location.href = url;
-  };
-
   if (!mounted) {
-    return <div style={{ height: 'var(--ecosystem-header-height, 52px)' }} className="bg-black/90 border-b border-white/5 w-full" />;
+    return <div style={{ height: 'var(--ecosystem-header-height, 52px)' }} className="bg-black/90 border-b border-white/5 w-full hidden md:block" />;
   }
 
   return (
     <>
       <div 
-        className="ecosystem-header"
+        className="ecosystem-header hidden md:flex"
         style={{
           borderBottom: `1px solid ${raceMode ? 'rgba(255, 0, 0, 0.4)' : 'var(--border-subtle)'}`,
           boxShadow: raceMode ? '0 4px 20px rgba(255, 0, 0, 0.1)' : '0 4px 20px rgba(0, 0, 0, 0.5)'

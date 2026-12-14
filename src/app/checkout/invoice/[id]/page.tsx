@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, use } from 'react';
-import { FileText, Printer, ArrowLeft, Download, ShieldCheck } from 'lucide-react';
+import { FileText, Printer, ArrowLeft, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 
