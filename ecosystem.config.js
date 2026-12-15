@@ -1,19 +1,19 @@
 module.exports = {
   apps: [
     {
-      name: 'apex-f1-experience',
+      name: 'coffee-x-f1',
       script: 'node_modules/next/dist/bin/next',
-      args: 'start -p 3000',
+      args: 'start -H 0.0.0.0 -p 5173',
       cwd: './',
-      instances: 'max',
-      exec_mode: 'cluster',
+      instances: 1,
+      exec_mode: 'fork',
       autorestart: true,
       watch: false,
       max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
-        PORT: 3000
-      }
-    }
-  ]
+        PORT: 5173,
+      },
+    },
+  ],
 };
